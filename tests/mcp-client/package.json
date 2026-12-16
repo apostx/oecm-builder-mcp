@@ -1,0 +1,7 @@
+{
+  "name": "oecm-builder-sdk-integration",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node modern.mjs"},
+  "dependencies": {"@modelcontextprotocol/client": "2.5.0"}
+}

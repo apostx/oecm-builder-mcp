@@ -130,7 +130,7 @@ class Server:
             result=self.dispatch_method(method,params)
         if modern:
             result={**result,'resultType':'complete','_meta':{'io.modelcontextprotocol/serverInfo':INFO}}
-            if method in ('server/discover','tools/list','resources/list','resources/templates/list','skills/list','resources/read'):
+            if method in ('server/discover','tools/list','resources/list','resources/templates/list','skills/list','skills/get','resources/read'):
                 result.update(ttlMs=0,cacheScope='private')
         return result
     def dispatch_method(self,method,params):

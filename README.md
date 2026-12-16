@@ -97,4 +97,15 @@ See [DESIGN.md](DESIGN.md) for storage, concurrency, migration, safety and known
 python -m unittest discover -s tests -v
 ```
 
-Initial tests exercise synthetic collection round-trip, concurrency, idempotency, interruption/restart, claim resolution, migration history, skill file integrity and MCP wire messages. Official OECM CLI and real Claude/Codex end-to-end testing remain separate integration gates; the reference checkout and its npm dependencies were not available in the build environment.
+The optional integration tests use the official OECM CLI and MCP SDKs:
+
+```sh
+pip install mcp==1.29.0
+OECM_CHECKOUT=/absolute/path/open-enterprise-context-model python -m unittest discover -s tests -v
+cd tests/mcp-client
+npm ci
+npm test
+MCP_NEGOTIATION=auto npm test
+```
+
+See [TESTING.md](TESTING.md) for the verified reference revision, coverage and remaining limits.

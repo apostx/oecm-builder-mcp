@@ -85,13 +85,19 @@ class BuilderTests(unittest.TestCase):
         with self.assertRaises(ValueError): s.call('export_model',{})
         self.assertTrue(s.call('export_model',{'draft':True})['draft']); s.store.db.close()
         with self.assertRaises(ValueError): self.patch('a',0,[{'op':'add','path':'/description','value':{'$includeText':'/etc/passwd'}}])
+        with self.assertRaises(ValueError): self.patch('b',0,[{'op':'add','path':'/models','value':['/etc/passwd']}])
+        with self.assertRaises(ValueError): self.patch('c',0,[{'op':'add','path':'/models','value':[{'oecm':'1.0','models':['../private.json']}]}])
+        self.patch('d',0,[{'op':'add','path':'/x-extension','value':{'models':['not-an-include']}}])
     def test_skills_manifest_and_guard(self):
         root=Path(self.tmp.name)/'guard'; root.mkdir(); (root/'SKILL.md').write_text('---\nname: explanation-planning\ndescription: Test guard\n---\nInstructions.\n'); (root/'refs.md').write_text('More instructions.')
         self.s.skills=Skills(root); meta={'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28'}}
         self.assertEqual(self.s.dispatch('server/discover',meta)['resultType'],'complete')
         entries=self.s.dispatch('skills/list',meta)['skills']; self.assertEqual(len(entries),2)
         for entry in entries:
-            self.assertEqual(self.s.dispatch('skills/get',{**meta,'uri':entry['uri']})['skill'],entry)
+            response=self.s.dispatch('skills/get',{**meta,'uri':entry['uri']})
+            self.assertEqual(response['skill'],entry)
+            self.assertEqual(response['ttlMs'],0)
+            self.assertEqual(response['cacheScope'],'private')
             for f in entry['resources']:
                 text=self.s.dispatch('resources/read',{**meta,'uri':f['uri']})['contents'][0]['text']
                 self.assertEqual(f['digest'],'sha256:'+sha256(text.encode()).hexdigest())

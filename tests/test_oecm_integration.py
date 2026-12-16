@@ -1,0 +1,132 @@
+"""Round-trip against the official OECM 1.0 examples and reference CLI.
+
+Set OECM_CHECKOUT to a trusted checkout with its npm dependencies installed.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from oecm_builder.server import Server
+from oecm_builder.skills import Skills
+from oecm_builder.store import Store, COLLECTIONS
+from oecm_builder.validation import Validator
+
+
+@unittest.skipUnless(os.getenv('OECM_CHECKOUT'), 'OECM_CHECKOUT not set')
+class ReferenceIntegration(unittest.TestCase):
+    def setUp(self):
+        self.checkout = Path(os.environ['OECM_CHECKOUT']).resolve()
+        self.cli = self.checkout / 'packages/cli/src/main.ts'
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.server = Server(Store(Path(self.temp.name) / 'model.sqlite'),
+                             Validator(self.checkout), Skills())
+        self.addCleanup(self.server.store.db.close)
+        self.serial = 0
+
+    def write(self, name, **args):
+        self.serial += 1
+        return self.server.call(name, {'actor': 'integration-test',
+                                       'request_id': str(self.serial), **args})
+
+    def cli_json(self, command, path):
+        result = subprocess.run(
+            ['node', str(self.cli), command, str(path), '--format', 'json', '--offline'],
+            capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def test_reference_fixtures(self):
+        schema_dir = self.checkout / 'schemas/1.0'
+        schema = json.loads((schema_dir / 'model.schema.json').read_text())
+        collections = set()
+        for key, prop in schema['$defs']['model']['properties'].items():
+            ref = prop.get('$ref', '')
+            if ref and not ref.startswith('#'):
+                file, pointer = ref.split('#')
+                definition = json.loads((schema_dir / file).read_text())
+                for part in pointer.strip('/').split('/'):
+                    definition = definition[part]
+                if 'x-oecm-collection' in definition:
+                    collections.add(key)
+        self.assertEqual(set(COLLECTIONS), collections)
+
+        seen = set()
+        def visit(model):
+            seen.update(k for k in collections if model.get(k))
+            for child in model.get('models', []):
+                visit(child)
+
+        fixtures = sorted(self.checkout.glob('packages/export/test/fixtures/*/oecm.yaml'))
+        fixtures += [self.checkout / file for file in (
+            'examples/platform/oecm.yaml', 'examples/online-boutique/oecm.yaml',
+            'packages/core/test/fixtures/platform.single.yaml')]
+        self.assertGreaterEqual(len(fixtures), 20)
+        revision = 0
+        for path in fixtures:
+            with self.subTest(fixture=str(path.relative_to(self.checkout))):
+                model = self.cli_json('bundle', path)
+                visit(model)
+                imported = self.write('import_model', expected_revision=revision, model=model,
+                                      reason='reference fixture')
+                revision = imported['revision']
+                exported = self.server.call('export_model', {})['model']
+                self.assertEqual(exported, model)
+                # Reconstruct the model using incremental edits, including nested
+                # models and any native/extension properties present.
+                cleared = self.write('import_model', expected_revision=revision,
+                                     model={'oecm': model['oecm']}, reason='start incremental build',
+                                     draft=True)
+                revision = cleared['revision']
+                for key, value in model.items():
+                    if key == 'oecm':
+                        continue
+                    revision = self.write('patch_model', expected_revision=revision,
+                                          reason='incremental build', operations=[
+                                              {'op': 'add', 'path': '/' + key.replace('~','~0').replace('/','~1'),
+                                               'value': value}])['revision']
+                rebuilt = self.server.call('export_model', {})['model']
+                self.assertEqual(rebuilt, model)
+                exported_path = Path(self.temp.name) / 'export.json'
+                exported_path.write_text(json.dumps(rebuilt), encoding='utf-8')
+                self.assertEqual(self.cli_json('resolve', exported_path),
+                                 self.cli_json('resolve', path))
+        print(f'Reference models: {len(fixtures)}; populated collections: {len(seen)}/{len(collections)}')
+        self.assertEqual(seen, collections, 'Missing fixture coverage: ' + str(collections - seen))
+
+    def test_real_migration_and_history(self):
+        old = {'oecm': '0.1', 'name': 'Shop',
+               'components': {'api': {'name': 'API'}, 'db': {'name': 'Database'}},
+               'interactions': {'api-uses-db': {'source': 'api', 'target': 'db'},
+                                'db-answers-api': {'source': 'db', 'target': 'api', 'dataFlow': 'both'}},
+               'models': [{'oecm': '0.1', 'namespace': 'team',
+                           'components': {'worker': {'name': 'Worker'}},
+                           'interactions': {'worker-calls-api': {'source': 'worker', 'target': '/api'}}}]}
+        self.write('import_model', expected_revision=0, model=old, reason='older version', draft=True)
+        self.write('put_record', id='q', kind='question', scope='team', status='open',
+                   data={'question': 'Which services use this API?'}, expected_revision=0)
+        self.write('migrate_model', expected_revision=1, reason='0.1 to 1.0')
+        migrated = self.server.call('export_model', {})['model']
+        self.assertEqual(migrated['oecm'], '1.0')
+        self.assertEqual(migrated['models'][0]['oecm'], '1.0')
+        self.assertEqual(migrated['interactions']['api-uses-db']['dataFlow'], 'to-target')
+        self.assertEqual(migrated['interactions']['db-answers-api']['dataFlow'], 'both')
+        self.assertEqual(migrated['models'][0]['interactions']['worker-calls-api']['dataFlow'], 'to-target')
+        self.assertEqual(self.server.call('read_model', {'revision': 1})['value'], old)
+        self.assertEqual(self.server.call('get_record', {'id': 'q'})['model_revision'], 1)
+        history = self.server.call('list_history', {})['history']
+        self.assertEqual((history[-1]['kind'], history[-1]['previous_version']), ('migration', '0.1'))
+
+    def test_invalid_export_and_import(self):
+        invalid = {'oecm': '1.0', 'components': {'api': {'name': 'API'}},
+                   'interactions': {'missing': {'source': 'api', 'target': 'nonexistent'}}}
+        with self.assertRaises(ValueError):
+            self.write('import_model', expected_revision=0, model=invalid, reason='unresolved dependency')
+        self.write('import_model', expected_revision=0, model=invalid, reason='draft', draft=True)
+        self.assertFalse(self.server.call('validate_model', {})['valid'])
+        with self.assertRaises(ValueError):
+            self.server.call('export_model', {})
+        self.assertEqual(self.server.call('export_model', {'draft': True})['model'], invalid)

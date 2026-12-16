@@ -16,7 +16,7 @@ class Validator:
         if not cli.is_file(): raise ValueError('OECM CLI not found in configured checkout')
         with tempfile.TemporaryDirectory(prefix='oecm-builder-') as tmp:
             path=Path(tmp)/'model.json'; path.write_text(json.dumps(model,ensure_ascii=False),encoding='utf-8')
-            args=['node',str(cli),command,str(path)]
+            args=['node',str(cli),command,str(path),'--offline']
             if command=='validate': args+=['--format','json']
             proc=subprocess.run(args,cwd=tmp,capture_output=True,text=True,timeout=120,check=False)
             result={'valid':proc.returncode==0,'exitCode':proc.returncode,'stdout':proc.stdout,'stderr':proc.stderr}

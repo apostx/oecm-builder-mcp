@@ -74,6 +74,17 @@ def check_model(model):
             for item in v.values(): walk(item)
         elif isinstance(v, list):
             for item in v: walk(item)
+    def check_nested(v):
+        # OECM also permits a model filename as shorthand for an include.
+        # Interpret this only at model boundaries, not in extension data.
+        if not isinstance(v, dict): return
+        children = v.get('models')
+        if isinstance(children, list):
+            for child in children:
+                if isinstance(child, str):
+                    raise ValueError('Resolve nested model file references before import')
+                check_nested(child)
+    check_nested(model)
     walk(model)
     dump(model)
 
