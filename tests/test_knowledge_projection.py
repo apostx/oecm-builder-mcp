@@ -134,7 +134,13 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(api["citations"][0]["about"], ["/description"])
         self.assertEqual(api["citations"][0]["basis"], "declared")
         self.assertEqual(api["alternatives"][0]["value"], "Wiki contract")
-        self.assertEqual(api["alternatives"][0]["rank"], "normal")
+        # The decision settles the contradiction: the rejected candidate is
+        # kept for history with the rationale, not left as an open one.
+        self.assertEqual(api["alternatives"][0]["rank"], "deprecated")
+        self.assertEqual(
+            api["alternatives"][0]["note"],
+            "Rejected by decision decision: provider code",
+        )
         self.assertEqual(result, self.server.call("export_model", {"draft": True}))
         self.assertEqual(self.server.call("read_model", {})["value"], base)
         self.assertEqual(
@@ -147,7 +153,9 @@ class KnowledgeTests(unittest.TestCase):
         if os.getenv("OECM_CHECKOUT"):
             result = self.server.call("export_model", {})
             self.assertTrue(result["validation"]["valid"])
-            self.assertIn("reliability", self.server.call("reliability_report", {}))
+            report = self.server.call("reliability_report", {})["reliability"]
+            entry = next(e for e in report["entities"] if e["id"] == "orders/api")
+            self.assertEqual(entry["contradictions"], [])
         # A new claim reopens authority. Withdrawal is audit history, not deletion.
         self.record(
             "claim-c",
@@ -165,6 +173,13 @@ class KnowledgeTests(unittest.TestCase):
         self.assertTrue(
             any(
                 x["rank"] == "deprecated" and x["value"] == "Provider contract"
+                for x in api["alternatives"]
+            )
+        )
+        # With the decision reopened, the earlier rejection no longer holds.
+        self.assertTrue(
+            any(
+                x["rank"] == "normal" and x["value"] == "Wiki contract"
                 for x in api["alternatives"]
             )
         )
@@ -442,6 +457,38 @@ class KnowledgeTests(unittest.TestCase):
             "stale",
             result["knowledgeProjection"]["issues"][0]["reason"],
         )
+
+    def test_unpromoted_decision_leaves_candidates_open(self):
+        self.seed({"oecm": "1.0", "components": {"api": {"description": "Old"}}})
+        target = "oecm:/api#/description"
+        self.record("win", "claim", {"target": target, "value": "Winner"})
+        self.record("lose", "claim", {"target": target, "value": "Loser"})
+        self.write(
+            "resolve_claims",
+            id="d",
+            target=target,
+            selected="win",
+            claim_ids=["win", "lose"],
+            rationale="provider code",
+            expected_revision=1,
+        )
+        self.write(
+            "patch_model",
+            expected_revision=1,
+            reason="independent finding",
+            operations=[
+                {"op": "replace", "path": "/components/api/description", "value": "New"}
+            ],
+        )
+        # The export cannot carry the decision, so nothing is settled in it.
+        result = self.server.call("export_model", {"draft": True})
+        api = result["model"]["components"]["api"]
+        self.assertEqual(api["description"], "New")
+        self.assertEqual(
+            sorted((x["value"], x["rank"]) for x in api["alternatives"]),
+            [("Loser", "normal"), ("Winner", "normal")],
+        )
+        self.assertEqual(len(result["knowledgeProjection"]["issues"]), 1)
 
     def test_projection_reads_no_history_for_new_decisions(self):
         self.decide_contested(20)

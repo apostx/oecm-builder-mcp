@@ -371,6 +371,7 @@ def project(store, raw_model, revision):
             )
             continue
         current = value_at(entity, member)
+        decided = None
         if state["resolved"]:
             decision = state["decisions"][0]
             chosen = next(c for c in state["claims"] if c["id"] == decision["selected"])
@@ -439,6 +440,10 @@ def project(store, raw_model, revision):
                             target,
                             "Selected member cannot be safely patched; prepare its parent in the draft",
                         )
+            # Only a decision the export carries settles the contradiction.
+            # Its rejected candidates are then deprecated, not left open.
+            if same(current, selected):
+                decided = decision
         elif state["decisions"] and state["decisions"][0]["selected"]:
             issue(
                 target,
@@ -465,13 +470,14 @@ def project(store, raw_model, revision):
                 continue
             if same(current, candidate) and withdrawn:
                 continue
-            alternative = {
-                "member": member,
-                "rank": "deprecated" if withdrawn else "normal",
-                "note": ("Withdrawn: " + claim["withdrawal_reason"])
-                if withdrawn
-                else "Recorded candidate " + claim["id"],
-            }
+            if withdrawn:
+                rank, note = "deprecated", "Withdrawn: " + claim["withdrawal_reason"]
+            elif decided is not None:
+                rank = "deprecated"
+                note = f"Rejected by decision {decided['id']}: {decided['rationale']}"
+            else:
+                rank, note = "normal", "Recorded candidate " + claim["id"]
+            alternative = {"member": member, "rank": rank, "note": note}
             if candidate is not MISSING:
                 alternative["value"] = deepcopy(candidate)
             cited = citations(claim)
