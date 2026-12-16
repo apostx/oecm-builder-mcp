@@ -30,6 +30,10 @@ claude mcp add --scope user oecm-builder \
 
 Every agent can launch its own stdio server process using **the same database path**. The SQLite database is the shared workspace, not a particular process. Use a separate database for unrelated enterprises or security boundaries. There is no exposed network server, discovery scheduler, model provider, or requirement to use any particular AI client.
 
+### Upgrading from 0.1.x
+
+Stop all agents using the database, make a consistent SQLite backup, then upgrade all their builder installations together. Version 0.2.0 automatically upgrades the local SQLite schema from 1 to 2 on open. It preserves existing data and history, adds lookup indexes, and losslessly compresses new large model-history snapshots. This is separate from OECM specification migrations. Older builder versions cannot open schema 2; retain the backup if a rollback is needed.
+
 ## Workflow
 
 1. Read `model_overview` and `list_members`/`read_model` for the relevant part. Search shared records and open questions using `list_records`. Read the builder and explanation-planning skills.

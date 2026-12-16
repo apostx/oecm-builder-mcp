@@ -39,6 +39,20 @@ class ReferenceIntegration(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+    def test_published_schema_version(self):
+        from jsonschema import Draft202012Validator
+        from referencing import Registry, Resource
+        directory = self.checkout / 'schemas/1.0'
+        schemas = [json.loads(p.read_text()) for p in directory.rglob('*.json')]
+        registry = Registry().with_resources((s['$id'], Resource.from_contents(s)) for s in schemas if '$id' in s)
+        schema = json.loads((directory / 'model.schema.json').read_text())
+        self.assertEqual(schema['title'], 'OECM model 1.0')
+        validator = Draft202012Validator(schema, registry=registry)
+        self.assertTrue(validator.is_valid({'oecm':'1.0'}))
+        self.assertFalse(validator.is_valid({'oecm':'0.1'}))
+        self.assertTrue(validator.is_valid({'oecm':'1.0', 'models':[{'oecm':'1.0','namespace':'a'}]}))
+        self.assertFalse(validator.is_valid({'oecm':'1.0', 'models':[{'oecm':'0.1','namespace':'a'}]}))
+
     def test_reference_fixtures(self):
         schema_dir = self.checkout / 'schemas/1.0'
         schema = json.loads((schema_dir / 'model.schema.json').read_text())

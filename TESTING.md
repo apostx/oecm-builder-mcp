@@ -1,6 +1,6 @@
 # Integration verification
 
-Tested with the trusted OECM main revision `bdba4214d9fe2705a4ebf6cac380dd19139cbb04`, Node.js 24 and Python 3.11+.
+Tested with the trusted OECM main revision `ab26bec86b438a7817a01fd79ccf718b37865f1a` (schema fix), Node.js 24 and Python 3.12. The previous reference revision was `bdba4214d9fe2705a4ebf6cac380dd19139cbb04`.
 
 | Gate | Result |
 |---|---|
@@ -15,9 +15,25 @@ Tested with the trusted OECM main revision `bdba4214d9fe2705a4ebf6cac380dd19139c
  
 The fixture suite derives the collection inventory from the official schema metadata instead of trusting the builder's collection list. Every collection has at least one populated instance in the tested models. The same models are imported, exported, rebuilt one root section at a time using MCP tool implementations, revalidated and compared with the OECM CLI's normalized original.
 
-## Known upstream issue
+## Upstream schema issue resolved
 
-At the tested reference revision, `schemas/1.0/model.schema.json` still declares title OECM model 0.1 and an `oecm` constant of `0.1`. The official CLI correctly handles OECM 1.0, including the version migration. The builder does not modify the upstream schema or use the stale constant as its validity authority; schema browsing returns the original file and validation delegates to the reference CLI.
+[OECM issue #1](https://github.com/apostx/open-enterprise-context-model/issues/1) has been fixed on main. The 1.0 model schema now has the correct title and version constraint, and the 1.0 index schema has also been corrected. The builder's direct Draft 2020-12 regression test accepts 1.0 roots and nested 1.0 models and rejects explicit 0.1 models against the 1.0 schema. This check is independent of the reference CLI.
+
+## Local storage benchmarks (0.2.0)
+
+Reproduce from repository root with `PYTHONPATH=. python benchmarks/storage.py`. The deterministic synthetic dataset has 5,000 components (~4 MB JSON), 200 checkpoint writes split across four concurrent workers with independent SQLite connections, 600 claims across 300 conflicting targets and 10 small model edits. The benchmark measures storage mechanics, not OECM conformance or actual AI generation.
+
+| Operation | 0.1.0 | 0.2.0 |
+|---|---:|---:|
+| Checkpoint writes | 1.646 s | 0.013 s |
+| Claim writes (one transaction) | 5.775 s | 0.008 s |
+| Coverage report | 0.075 s | 0.024 s |
+| Ten model patches | 0.573 s | 0.428 s |
+| Database size after WAL checkpoint | 47.65 MB | 12.41 MB |
+
+A second run with `--entities 20000 --workers 8 --writes 100 --targets 2000 --patches 10` used a ~15.88 MB model, with 800 concurrent checkpoint writes (0.093 s), 4,000 claims (0.062 s in one transaction), coverage report (0.114 s), ten patches (2.168 s) and a 50.03 MB database after WAL checkpoint. Both runs verified historical model equality and current revision content. Sample local timings are not performance guarantees; hardware, data compressibility and concurrent workload affect results. No LLM, MCP transport or CLI validation time is included.
+
+Regression tests exercise the v1-to-v2 migration with legacy TEXT and compressed BLOB history, preserved context and decisions, historical equality after reopen, database integrity, and concurrent context/model writes during deliberately paused import/migration. A stale prepared model is rejected; replayed prepared requests do not repeat validation.
 
 ## Boundaries
 

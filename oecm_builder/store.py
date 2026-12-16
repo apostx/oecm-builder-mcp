@@ -3,6 +3,7 @@ import json
 import sqlite3
 import os
 import re
+import zlib
 from hashlib import sha256
 from pathlib import Path
 from contextlib import contextmanager
@@ -19,6 +20,18 @@ def dump(value):
 
 def load(value):
     return json.loads(value)
+
+def history_data(data):
+    # SQLite's TEXT affinity also supports BLOBs. Keep small records as JSON
+    # and compress larger snapshots only when it reduces their size.
+    raw = data.encode('utf-8')
+    if len(raw) >= 4096:
+        compressed = zlib.compress(raw, 1)
+        if len(compressed) < len(raw): return compressed
+    return data
+
+def history_load(value):
+    return load(zlib.decompress(value) if isinstance(value, bytes) else value)
 
 def pointer(path):
     if path == '': return []
@@ -86,7 +99,7 @@ def check_model(model):
                 check_nested(child)
     check_nested(model)
     walk(model)
-    dump(model)
+    return dump(model)
 
 class Conflict(ValueError): pass
 
@@ -104,7 +117,7 @@ class Store:
         self.db.execute('PRAGMA foreign_keys=ON')
         with self.tx():
             version = self.db.execute('PRAGMA user_version').fetchone()[0]
-            if version > 1: raise ValueError('Database schema newer than builder')
+            if version > 2: raise ValueError('Database schema newer than builder')
             if version == 0:
                 for sql in [
                     'CREATE TABLE model (singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL, data TEXT NOT NULL)',
@@ -117,7 +130,12 @@ class Store:
                 ]: self.db.execute(sql)
                 self.db.execute('INSERT INTO model VALUES(1,0,?)', (dump({'oecm':'1.0'}),))
                 self.db.execute('INSERT INTO history VALUES(?,?,?,?,?,?,?,?)',(0,'system','initial model',now(),'init',None,'1.0',dump({'oecm':'1.0'})))
-                self.db.execute('PRAGMA user_version=1')
+            if version < 2:
+                # v1 rows remain readable; only new large model history snapshots
+                # use compressed BLOBs. No destructive data rewrite is needed.
+                self.db.execute("CREATE INDEX IF NOT EXISTS claims_target ON records(json_extract(data,'$.target')) WHERE kind='claim'")
+                self.db.execute('CREATE INDEX IF NOT EXISTS decisions_target ON decisions(target)')
+                self.db.execute('PRAGMA user_version=2')
 
     @contextmanager
     def tx(self, write=True):
@@ -132,6 +150,9 @@ class Store:
         r=self.db.execute('SELECT revision,data FROM model WHERE singleton=1').fetchone()
         return {'revision':r['revision'],'model':load(r['data'])}
 
+    def revision(self):
+        return self.db.execute('SELECT revision FROM model WHERE singleton=1').fetchone()[0]
+
     def read(self, path='', revision=None):
         s = self.snapshot() if revision is None else self.historical(revision)
         value = get(s['model'], path)
@@ -140,26 +161,40 @@ class Store:
     def historical(self, revision):
         r=self.db.execute('SELECT * FROM history WHERE revision=?',(revision,)).fetchone()
         if not r: raise ValueError('Unknown revision')
-        return {'revision':r['revision'],'model':load(r['data'])}
+        return {'revision':r['revision'],'model':history_load(r['data'])}
 
     def change(self, expected, model, actor, reason, kind):
         # Caller holds write transaction.
-        s=self.snapshot()
-        if s['revision'] != expected: raise Conflict(f'Model revision conflict: current={s["revision"]}, expected={expected}; reread and reconcile')
-        check_model(model)
-        rev=expected+1; data=dump(model)
+        current=self.db.execute('SELECT model.revision, history.version FROM model JOIN history ON history.revision=model.revision WHERE model.singleton=1').fetchone()
+        if current['revision'] != expected: raise Conflict(f'Model revision conflict: current={current["revision"]}, expected={expected}; reread and reconcile')
+        rev=expected+1; data=check_model(model)
         self.db.execute('UPDATE model SET revision=?,data=? WHERE singleton=1',(rev,data))
-        self.db.execute('INSERT INTO history VALUES(?,?,?,?,?,?,?,?)',(rev,actor,reason,now(),kind,s['model']['oecm'],model['oecm'],data))
+        self.db.execute('INSERT INTO history VALUES(?,?,?,?,?,?,?,?)',(rev,actor,reason,now(),kind,current['version'],model['oecm'],history_data(data)))
         return {'revision':rev,'oecm':model['oecm']}
 
-    def mutate(self, request_id, arguments, action):
+    def mutate(self, request_id, arguments, action, prepare=None):
         fp=sha256(dump(arguments).encode()).hexdigest()
-        with self.tx():
+        def replay():
             old=self.db.execute('SELECT * FROM requests WHERE id=?',(request_id,)).fetchone()
             if old:
                 if old['fingerprint']!=fp: raise Conflict('Request ID reused with different arguments')
-                return load(old['result'])
-            result=action()
+                return True, load(old['result'])
+            return False, None
+        if prepare is not None:
+            # Slow external validation/migration must not block other agents'
+            # writes. The action rechecks revisions under the write lock.
+            hit,result=replay()
+            if hit: return result
+            try:
+                prepared=prepare()
+            except Exception:
+                hit,result=replay()
+                if hit: return result
+                raise
+        with self.tx():
+            hit,result=replay()
+            if hit: return result
+            result=action(prepared) if prepare is not None else action()
             self.db.execute('INSERT INTO requests VALUES(?,?,?)',(request_id,fp,dump(result)))
             return result
 
@@ -179,7 +214,7 @@ class Store:
         current=old['revision'] if old else 0
         if current!=expected: raise Conflict(f'Record revision conflict: current={current}, expected={expected}')
         if old and (old['kind']!=kind or old['scope']!=scope): raise ValueError('Record kind and scope are immutable')
-        rev=current+1; at=now(); body=dump(data); model_revision=self.snapshot()['revision']
+        rev=current+1; at=now(); body=dump(data); model_revision=self.revision()
         self.db.execute('INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,status=excluded.status,data=excluded.data,actor=excluded.actor,at=excluded.at,model_revision=excluded.model_revision',(id,kind,scope,rev,status,body,actor,at,model_revision))
         self.db.execute('INSERT INTO record_history VALUES(?,?,?,?,?,?,?)',(id,rev,body,actor,at,status,model_revision))
         return {'id':id,'revision':rev}
@@ -199,7 +234,8 @@ class Store:
             if v is not None: where.append(k+' = ?'); args.append(v)
         if search is not None:
             where.append('(instr(lower(data),lower(?)) > 0 OR instr(lower(id),lower(?)) > 0 OR instr(lower(scope),lower(?)) > 0)'); args += [search]*3
-        rows=self.db.execute('SELECT * FROM records WHERE '+' AND '.join(where)+' ORDER BY id LIMIT ?',(*args,limit+1)).fetchall()
+        columns='*' if include_data else 'id,kind,scope,revision,status,actor,at,model_revision'
+        rows=self.db.execute('SELECT '+columns+' FROM records WHERE '+' AND '.join(where)+' ORDER BY id LIMIT ?',(*args,limit+1)).fetchall()
         return {'records':[self.decoded(r) if include_data else {k:v for k,v in dict(r).items() if k!='data'} for r in rows[:limit]],'nextAfter':rows[limit-1]['id'] if len(rows)>limit else None}
 
     def claims(self,target):
@@ -211,11 +247,10 @@ class Store:
         claims=self.claims(target); actual={c['id'] for c in claims}
         if not actual or actual!=set(claim_ids): raise Conflict('Claim set changed or incomplete; reread target claims')
         if selected is not None and selected not in actual: raise ValueError('Selected claim is not a candidate')
-        s=self.snapshot()
-        if expected!=s['revision']: raise Conflict('Model revision changed; reread')
+        if expected!=self.revision(): raise Conflict('Model revision changed; reread')
         if operations and selected is None: raise ValueError('Cannot promote an unresolved decision')
         if operations:
-            result=self.change(expected,patch(s['model'],operations),actor,rationale,'resolution')
+            result=self.change(expected,patch(self.snapshot()['model'],operations),actor,rationale,'resolution')
             rev=result['revision']
         else: rev=expected
         self.db.execute('INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?)',(id,target,selected,dump(sorted(actual)),rationale,actor,now(),rev))
@@ -230,8 +265,8 @@ class Store:
         resolved=bool(current and current['selected'] and set(current['claims'])=={c['id'] for c in claims})
         return {'target':target,'claims':claims,'decisions':decisions,'contradiction':len(values)>1,'resolved':resolved}
 
-    def report(self):
-        s=self.snapshot(); counts={c:0 for c in COLLECTIONS}
+    def report(self, snapshot=None):
+        s=self.snapshot() if snapshot is None else snapshot; counts={c:0 for c in COLLECTIONS}
         def visit(m):
             for c in counts:
                 if isinstance(m.get(c),dict): counts[c]+=len(m[c])
