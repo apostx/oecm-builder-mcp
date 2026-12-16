@@ -376,7 +376,7 @@ tool(
 
 MODERN = "2026-07-28"
 LEGACY = ["2025-11-25", "2025-06-18"]
-INFO = {"name": "oecm-builder-mcp", "version": "0.4.0"}
+INFO = {"name": "oecm-builder-mcp", "version": "0.4.1"}
 CAPABILITIES = {
     "tools": {},
     "resources": {},
