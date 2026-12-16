@@ -934,6 +934,7 @@ def atomic_write(path, data):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--db", default=os.getenv("OECM_BUILDER_DB"))
+    p.add_argument("--transport", choices=("sdk", "builtin"), default="sdk", help="Official SDK by default; builtin is a compatibility fallback")
     p.add_argument("--export", metavar="FILE")
     p.add_argument("--import", dest="import_file", metavar="FILE")
     p.add_argument("--expected-revision", type=int)
@@ -988,7 +989,11 @@ def main():
             atomic_write(args.report, {k: v for k, v in output.items() if k != "model"})
         print("Exported revision " + str(output["revision"]), file=sys.stderr)
     else:
-        serve(server)
+        if args.transport == "builtin":
+            serve(server)
+        else:
+            from .sdk_transport import serve_sdk
+            serve_sdk(server)
 
 
 if __name__ == "__main__":

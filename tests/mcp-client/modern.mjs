@@ -29,6 +29,15 @@ try {
   }
   const result = await client.callTool({name:'model_overview',arguments:{}});
   assert.equal(result.structuredContent.revision,0);
+  const saved = await client.callTool({name:'put_record',arguments:{
+    actor:'sdk-client',request_id:'checkpoint',id:'checkpoint',kind:'checkpoint',
+    scope:'shared',status:'open',data:{next:'resume'},expected_revision:0}});
+  assert.equal(saved.structuredContent.revision,1);
+  const loaded = await client.callTool({name:'get_record',arguments:{id:'checkpoint'}});
+  assert.equal(loaded.structuredContent.data.next,'resume');
+  const failure = await client.callTool({name:'read_model',arguments:{path:'/missing'}});
+  assert.equal(failure.isError,true);
+  assert.equal(failure.structuredContent.error.code,'NOT_FOUND');
   console.log('Modern SDK:',tools.tools.length,'tools,',skills.length,'skills,',verified,'verified files.');
 } finally {
   await client.close();

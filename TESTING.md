@@ -45,3 +45,7 @@ Regression tests exercise the v1-to-v2 migration with legacy TEXT and compressed
 ## Boundaries
 
 Collection coverage is not exhaustive testing of every field, allowed value, constraint, possible model combination, or factual correctness. This test does not run DomainMap conversion, an authenticated Claude/Codex model session, or assess generated explanation quality. The real Claude Code connection was tested from a temporary local configuration without using an authenticated AI session; native automatic skill activation in Claude Code was not verified. The modern SDK test verifies skill delivery and integrity, not model compliance. No enterprise-scale performance guarantee is implied.
+
+## 0.4.0 follow-up gates
+
+CI exercises the official Python SDK 2.3.0 as the default server with the legacy Python 1.29.0 client in a separate environment and the TypeScript 2.5.0 client in both negotiation modes. The old wire transport is explicitly tested as a fallback. Path-level rebase tests cover disjoint edits, conflicting edits, atomicity, positional arrays, namespace identity, import barriers, decisions, and reconstructed history. The OECM validator remains the authoritative offline CLI. A persistent Node worker or a language rewrite is not required for correctness and should be justified by measured validation overhead rather than used to force intermediate drafts to be valid.

@@ -105,7 +105,7 @@ Create a `claim` record with canonical `data.target`, `data.value` (or `data.abs
 
 The sole builder skill source is [oecm_builder/SKILL.md](oecm_builder/SKILL.md), packaged with the server.
 
-The server serves the bundled builder skill and the original **Explanation Planning** skill from `apostx/text-quality-guard-mcp` branch `skill-only-gpt`. See `GUARD_PROVENANCE.md` for verified source blob IDs. Files and references are published through MCP resources and the SEP-2640 Skills extension (`skills/list`, `skills/get`, SHA-256 manifests). The protocol supports modern `2026-07-28` requests and legacy `2025-11-25`/`2025-06-18` handshakes. Use `list_skills` / `get_skill` if a client does not load skills natively. The client controls activation and approval.
+The server serves the bundled builder skill and the original **Explanation Planning** skill from `apostx/text-quality-guard-mcp` branch `skill-only-gpt`. See `GUARD_PROVENANCE.md` for verified source blob IDs. Files and references are published through MCP resources and the SEP-2640 Skills extension (`skills/list`, `skills/get`, SHA-256 manifests). The protocol supports modern `2026-07-28` requests and legacy `2025-11-25`/`2025-06-18` handshakes. Use `list_skills` / `get_skill` if a client does not load skills natively. The client controls activation and approval. The default stdio transport uses the pinned official Python MCP SDK 2.3.0, with its public request-handler hooks for the Skills extension. The previous transport remains available explicitly via `--transport builtin`. OpenTelemetry export is disabled in the local SDK process.
 
 Set `OECM_GUARD_SKILL_DIR` to an operator-reviewed directory containing a replacement `SKILL.md` and text references to use another guard revision. The builder snapshots the files at startup, rejects symlinks and non-text files, and never executes skill scripts. A companion Text Quality Guard validator MCP can also be installed separately, but this project does not invoke it automatically. The bundled first-pass writing skill is the default, not an obligatory multi-pass text validator.
 
@@ -120,7 +120,7 @@ python -m unittest discover -s tests -v
 The optional integration tests use the official OECM CLI and MCP SDKs:
 
 ```sh
-pip install mcp==1.29.0
+pip install -e .
 OECM_CHECKOUT=/absolute/path/open-enterprise-context-model python -m unittest discover -s tests -v
 cd tests/mcp-client
 npm ci
