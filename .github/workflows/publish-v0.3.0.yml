@@ -1,0 +1,21 @@
+name: Publish v0.3.0
+on:
+  push:
+    branches: [release/v0.3.0]
+    paths: [.github/workflows/publish-v0.3.0.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the already tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v0.3.0 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 0
+          fi
+          gh release create v0.3.0 --target b9d6e1b429cab09ed1c49ed2737aff209dac6fec --title "OECM Builder MCP 0.3.0" --notes "Local SQLite builder with native OECM knowledge projection, stable entity identities, claim withdrawal, bounded delta history, and Apache-2.0 licensing. Reference integration and MCP SDK tests passed. Back up the database before upgrading to SQLite schema 3. See README and TESTING.md for setup and limitations."
