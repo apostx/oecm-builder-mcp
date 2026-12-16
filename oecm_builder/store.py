@@ -4,8 +4,9 @@ import sqlite3
 import os
 import re
 import zlib
+from collections import defaultdict
 from copy import deepcopy
-from .identity import fold, split_target
+from .identity import fold, split_target, entities
 from hashlib import sha256
 from pathlib import Path
 from contextlib import contextmanager
@@ -184,8 +185,74 @@ def check_model(model):
     return dump(model)
 
 
+def entity_index(model):
+    index = defaultdict(list)
+    for entry in entities(model, COLLECTIONS):
+        index[entry["id"]].append(entry)
+    return index
+
+
+def member_baseline(index, ref, member):
+    """The draft state of one claim target, small enough to keep per decision."""
+    matches = index.get(ref, [])
+    if len(matches) != 1:
+        return {"found": False}
+    try:
+        return {"found": True, "value": get(matches[0]["value"], member)}
+    except (KeyError, ValueError, IndexError, TypeError):
+        return {"found": True, "absent": True}
+
+
+def parsed_target(target):
+    try:
+        return split_target(target)
+    except ValueError:
+        return None
+
+
 class Conflict(ValueError):
     pass
+
+
+_MISSING = object()
+
+
+def guard_member(base, current, path):
+    """Conservative path guard for rebasing edits from an older revision.
+
+    Object siblings may change. Generic arrays must remain identical because
+    their indices are positional. A models array may contain independent edits
+    if all its unique, explicit namespace identities remain in the same order.
+    """
+    parts = pointer(path)
+    previous = None
+    for part in parts:
+        if isinstance(base, dict) and isinstance(current, dict):
+            for key in ("oecm", "namespace"):
+                if not json_equal(base.get(key), current.get(key)):
+                    raise Conflict("Model identity changed at " + path)
+            base, current = base.get(part, _MISSING), current.get(part, _MISSING)
+        elif isinstance(base, list) and isinstance(current, list):
+            def namespaces(items):
+                ids = [v.get("namespace") if isinstance(v, dict) else None for v in items]
+                return ids if all(isinstance(v, str) and v for v in ids) and len(set(ids)) == len(ids) else None
+            stable_models = previous == "models" and namespaces(base) is not None and namespaces(base) == namespaces(current)
+            if not json_equal(base, current) and not stable_models:
+                raise Conflict("Array changed at " + path + "; reread positional targets")
+            if part == "-":
+                base, current = _MISSING, _MISSING
+            else:
+                i = int(part) if re.fullmatch(r"0|[1-9][0-9]*", part) else -1
+                if i < 0:
+                    raise ValueError("Invalid array index")
+                base = base[i] if i < len(base) else _MISSING
+                current = current[i] if i < len(current) else _MISSING
+        else:
+            raise Conflict("Target parent changed or is missing at " + path)
+        previous = part
+    equal = base is current if base is _MISSING or current is _MISSING else json_equal(base, current)
+    if not equal:
+        raise Conflict("Target changed at " + path + "; reread and reconcile")
 
 
 class Store:
@@ -204,7 +271,7 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         with self.tx():
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 3:
+            if version > 4:
                 raise ValueError("Database schema newer than builder")
             if version == 0:
                 for sql in [
@@ -255,7 +322,16 @@ class Store:
                 self.db.execute(
                     "CREATE INDEX IF NOT EXISTS target_binding_target ON target_bindings(target)"
                 )
-                self.db.execute("PRAGMA user_version=3")
+            if version < 4:
+                # The draft member state at decision time, so projection need
+                # not rebuild a historical model per decision. Older rows stay
+                # NULL and are reconstructed on demand.
+                columns = {
+                    r["name"] for r in self.db.execute("PRAGMA table_info(decisions)")
+                }
+                if "baseline" not in columns:
+                    self.db.execute("ALTER TABLE decisions ADD COLUMN baseline TEXT")
+                self.db.execute("PRAGMA user_version=4")
 
     @contextmanager
     def tx(self, write=True):
@@ -343,6 +419,32 @@ class Store:
         if delta is not None:
             self.db.execute("INSERT INTO history_deltas VALUES(?,?)", (rev, delta))
         return {"revision": rev, "oecm": model["oecm"]}
+
+    def rebase_base(self, expected, current):
+        if expected > current:
+            raise Conflict("Expected revision is newer than the model")
+        if self.db.execute(
+            "SELECT 1 FROM history WHERE revision>? AND revision<=? AND kind IN ('import','migration') LIMIT 1",
+            (expected, current),
+        ).fetchone():
+            raise Conflict("Model was imported or migrated; reread before editing")
+        return self.historical(expected)["model"]
+
+    def apply_patch(self, expected, operations):
+        """Return the edited current model and revision under the write lock."""
+        snap = self.snapshot()
+        current = snap["revision"]
+        model = snap["model"]
+        if expected == current:
+            return patch(model, operations), current
+        base = self.rebase_base(expected, current)
+        for operation in operations:
+            guard_member(base, model, operation["path"])
+            # Check each operation against both evolving states. This also
+            # preserves batch-local dependencies and explicit test assertions.
+            patch(base, [operation])
+            patch(model, [operation])
+        return model, current
 
     def mutate(self, request_id, arguments, action, prepare=None):
         fp = sha256(dump(arguments).encode()).hexdigest()
@@ -556,27 +658,59 @@ class Store:
             raise Conflict("Claim set changed or incomplete; reread target claims")
         if selected is not None and selected not in actual:
             raise ValueError("Selected claim is not a candidate")
-        if expected != self.revision():
-            raise Conflict("Model revision changed; reread")
+        current = self.revision()
+        latest = None
+        if expected != current:
+            base = self.rebase_base(expected, current)
+            parsed = split_target(target)
+            if parsed:
+                ref, member = parsed
+                latest = self.snapshot()["model"]
+                old_matches = [e for e in entities(base, COLLECTIONS) if e["id"] == ref]
+                new_matches = [e for e in entities(latest, COLLECTIONS) if e["id"] == ref]
+                if len(old_matches) != 1 or len(new_matches) != 1 or old_matches[0]["collection"] != new_matches[0]["collection"]:
+                    raise Conflict("Claim entity changed or is ambiguous; reread target")
+                guard_member(old_matches[0]["value"], new_matches[0]["value"], member)
         if operations and selected is None:
             raise ValueError("Cannot promote an unresolved decision")
         if operations:
+            latest, current = self.apply_patch(expected, operations)
             result = self.change(
-                expected,
-                patch(self.snapshot()["model"], operations),
-                actor,
-                rationale,
-                "resolution",
-                operations,
+                current, latest, actor, rationale, "resolution", operations
             )
             rev = result["revision"]
         else:
-            rev = expected
+            rev = current
+        # Keep the member's draft state at revision `rev` with the decision,
+        # so export can tell an untouched member from an independent edit.
+        baseline = None
+        parsed = parsed_target(target)
+        if parsed:
+            if latest is None:
+                latest = self.snapshot()["model"]
+            baseline = dump(member_baseline(entity_index(latest), *parsed))
         self.db.execute(
-            "INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?)",
-            (id, target, selected, dump(sorted(actual)), rationale, actor, now(), rev),
+            "INSERT INTO decisions(id,target,selected,claims,rationale,actor,at,model_revision,baseline) VALUES(?,?,?,?,?,?,?,?,?)",
+            (
+                id,
+                target,
+                selected,
+                dump(sorted(actual)),
+                rationale,
+                actor,
+                now(),
+                rev,
+                baseline,
+            ),
         )
         return {"decisionId": id, "revision": rev, "selected": selected}
+
+    @staticmethod
+    def decision(row):
+        d = dict(row, claims=load(row["claims"]))
+        if d.get("baseline") is not None:
+            d["baseline"] = load(d["baseline"])
+        return d
 
     def target(self, target):
         target = self.canonical_target(target)
@@ -584,9 +718,9 @@ class Store:
         rows = self.db.execute(
             "SELECT * FROM decisions WHERE target=? ORDER BY rowid DESC", (target,)
         ).fetchall()
-        decisions = [dict(r, claims=load(r["claims"])) for r in rows]
+        decisions = [self.decision(r) for r in rows]
         prior_bound = [
-            dict(r, claims=load(r["claims"]))
+            self.decision(r)
             for r in self.db.execute(
                 "WITH RECURSIVE bound(key) AS (SELECT ? UNION SELECT b.provisional FROM target_bindings b JOIN bound ON b.target=bound.key) SELECT d.* FROM decisions d JOIN bound ON d.target=bound.key WHERE d.target<>? ORDER BY d.rowid DESC",
                 (target, target),
@@ -602,10 +736,14 @@ class Store:
             )
             if not any(json_equal(value, existing) for existing in values):
                 values.append(value)
+        # A decision holds while its selected claim is active and no claim has
+        # joined since. Withdrawing a rejected candidate leaves it standing.
+        active = {c["id"] for c in claims}
         resolved = bool(
             current
             and current["selected"]
-            and set(current["claims"]) == {c["id"] for c in claims}
+            and current["selected"] in active
+            and active <= set(current["claims"])
         )
         return {
             "target": target,
@@ -631,7 +769,7 @@ class Store:
                 )
             ],
             "decisions": [
-                dict(r, claims=load(r["claims"]))
+                self.decision(r)
                 for r in self.db.execute("SELECT * FROM decisions ORDER BY rowid")
             ],
             "withdrawals": [

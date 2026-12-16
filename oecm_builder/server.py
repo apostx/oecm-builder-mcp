@@ -91,7 +91,7 @@ tool(
 )
 tool(
     "patch_model",
-    "Atomically apply add/remove/replace/test JSON Pointer operations to the draft. Requires expected revision; keep uncertain claims in records.",
+    "Atomically apply add/remove/replace/test JSON Pointer operations to the draft. Requires the revision originally read. Safely rebases disjoint object edits; conflicts on changed targets, positional arrays or imports/migrations. Keep uncertain claims in records.",
     {
         "expected_revision": NONNEGATIVE_INTEGER,
         "operations": JSON_PATCH_OPERATIONS,
@@ -246,7 +246,7 @@ tool(
 )
 tool(
     "withdraw_claim",
-    "Withdraw an erroneous/outdated claim with reason; original evidence and decisions remain in history.",
+    "Withdraw an erroneous/outdated claim with reason; original evidence and decisions remain in history. Withdrawing a rejected candidate keeps its decision; withdrawing the selected claim makes the decision stale.",
     {"id": NONEMPTY_STRING, "reason": NONEMPTY_STRING},
     ["id", "reason"],
     True,
@@ -376,7 +376,7 @@ tool(
 
 MODERN = "2026-07-28"
 LEGACY = ["2025-11-25", "2025-06-18"]
-INFO = {"name": "oecm-builder-mcp", "version": "0.3.0"}
+INFO = {"name": "oecm-builder-mcp", "version": "0.4.0"}
 CAPABILITIES = {
     "tools": {},
     "resources": {},
@@ -656,10 +656,11 @@ class Server:
                 )
             expected = a["expected_revision"]
             if name == "patch_model":
-                snap = s.snapshot()
-                check_revision(expected, snap["revision"])
-                model = patch(snap["model"], a["operations"])
-                kind = "patch"
+                model, current = s.apply_patch(expected, a["operations"])
+                result = s.change(current, model, actor, a["reason"], "patch", a["operations"])
+                if current != expected:
+                    result["rebasedFrom"] = expected
+                return result
             elif name == "import_model":
                 model = prepared
                 kind = "import"
@@ -933,6 +934,7 @@ def atomic_write(path, data):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--db", default=os.getenv("OECM_BUILDER_DB"))
+    p.add_argument("--transport", choices=("sdk", "builtin"), default="sdk", help="Official SDK by default; builtin is a compatibility fallback")
     p.add_argument("--export", metavar="FILE")
     p.add_argument("--import", dest="import_file", metavar="FILE")
     p.add_argument("--expected-revision", type=int)
@@ -987,7 +989,11 @@ def main():
             atomic_write(args.report, {k: v for k, v in output.items() if k != "model"})
         print("Exported revision " + str(output["revision"]), file=sys.stderr)
     else:
-        serve(server)
+        if args.transport == "builtin":
+            serve(server)
+        else:
+            from .sdk_transport import serve_sdk
+            serve_sdk(server)
 
 
 if __name__ == "__main__":

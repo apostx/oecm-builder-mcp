@@ -363,7 +363,7 @@ class BuilderTests(unittest.TestCase):
 
         def invoke(messages):
             proc = subprocess.run(
-                [sys.executable, "-m", "oecm_builder", "--db", self.db],
+                [sys.executable, "-m", "oecm_builder", "--transport", "builtin", "--db", self.db],
                 input="".join(json.dumps(m) + "\n" for m in messages),
                 text=True,
                 capture_output=True,

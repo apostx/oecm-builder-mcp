@@ -26,7 +26,11 @@ jobs:
           persist-credentials: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: .reference-oecm
-      - run: python -m pip install . mcp==1.29.0
+      - run: python -m pip install .
+      - run: |
+          python -m venv .legacy-client
+          .legacy-client/bin/pip install mcp==1.29.0
+          OECM_BUILDER_SERVER_PYTHON="$(command -v python)" .legacy-client/bin/python -m unittest discover -s tests -p test_mcp_sdk.py -v
       - run: python -m unittest discover -s tests -v
         env:
           OECM_CHECKOUT: ${{ github.workspace }}/.reference-oecm

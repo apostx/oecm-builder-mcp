@@ -1,6 +1,8 @@
 """Integration with the official Python MCP SDK (legacy handshake)."""
 
 import asyncio
+import os
+from importlib.metadata import version, PackageNotFoundError
 from contextlib import AsyncExitStack
 from pathlib import Path
 import sys
@@ -8,9 +10,11 @@ import tempfile
 import unittest
 
 try:
+    if not version("mcp").startswith("1."):
+        raise ImportError("Legacy SDK client test requires mcp 1.x")
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
-except ImportError:
+except (ImportError, PackageNotFoundError):
     ClientSession = None
 
 
@@ -19,7 +23,7 @@ class LegacySDKIntegration(unittest.IsolatedAsyncioTestCase):
     async def test_sdk_shared_database_and_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             params = StdioServerParameters(
-                command=sys.executable,
+                command=os.environ.get("OECM_BUILDER_SERVER_PYTHON", sys.executable),
                 args=["-m", "oecm_builder", "--db", str(Path(tmp) / "shared.sqlite")],
             )
 
