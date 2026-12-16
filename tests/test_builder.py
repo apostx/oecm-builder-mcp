@@ -5,10 +5,11 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 from hashlib import sha256
 from pathlib import Path
 from oecm_builder.store import Store, COLLECTIONS, Conflict
-from oecm_builder.server import Server, RPCError
+from oecm_builder.server import INSTRUCTIONS, Server, RPCError
 from oecm_builder.validation import Validator
 from oecm_builder.skills import Skills
 
@@ -328,6 +329,24 @@ class BuilderTests(unittest.TestCase):
                 }
             ],
         )
+
+    def test_bundled_guard_matches_provenance(self):
+        root = Path(__file__).resolve().parents[1]
+        provenance = (root / "GUARD_PROVENANCE.md").read_text(encoding="utf-8")
+        vendor = root / "oecm_builder/vendor/explanation-planning"
+        files = sorted(p for p in vendor.rglob("*") if p.is_file())
+        self.assertEqual(len(files), 3)
+        for path in files:
+            data = path.read_bytes()
+            blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+            name = path.relative_to(vendor).as_posix()
+            self.assertIn(f"| `{name}` | `{blob}` |", provenance)
+        # Agents are pointed at the guard for every human-readable text.
+        uri = "skill://oecm-builder/explanation-planning/SKILL.md"
+        self.assertIn(uri, INSTRUCTIONS)
+        self.assertIn(uri, (root / "oecm_builder/SKILL.md").read_text(encoding="utf-8"))
+        served = {e["frontmatter"]["name"] for e in Skills().entries.values()}
+        self.assertEqual(served, {"build-oecm", "explanation-planning"})
 
     def test_skills_manifest_and_guard(self):
         root = Path(self.tmp.name) / "guard"
