@@ -8,3 +8,8 @@ __pycache__/
 .env
 
 node_modules/
+
+build/
+dist/
+.reference-oecm/
+.ruff_cache/

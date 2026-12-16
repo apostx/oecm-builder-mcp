@@ -1,13 +1,15 @@
 [project]
 name = "oecm-builder-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local, resumable, multi-agent OECM dataset construction"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = ["jsonschema>=4.22,<5", "PyYAML>=6,<7"]
 [project.scripts]
 oecm-builder-mcp = "oecm_builder.server:main"
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["oecm_builder*"]

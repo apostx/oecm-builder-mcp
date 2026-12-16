@@ -10,7 +10,7 @@ Tested with the trusted OECM main revision `ab26bec86b438a7817a01fd79ccf718b3786
 | OECM 0.1 → 1.0 migration | Passed: nested models, default and explicit data flow, old model revision and shared records preserved |
 | Invalid references | Strict import/export refused; invalid draft retained |
 | Python MCP SDK 1.29.0 (2025-11-25) | Passed: two processes, concurrent context writes, revision/replay, resource reads, restart |
-| TypeScript MCP client SDK 2.5.0 (2026-07-28) | Passed: pinned and auto negotiation, 19 tools, 2 skills, all 4 files verified with the SDK's SkillsClient |
+| TypeScript MCP client SDK 2.5.0 (2026-07-28) | Passed: pinned and auto negotiation, 24 tools, 2 skills, all 4 files verified with the SDK's SkillsClient |
 | Claude Code 2.1.350 | Local isolated configuration, `claude mcp list` reports Connected; database created |
  
 The fixture suite derives the collection inventory from the official schema metadata instead of trusting the builder's collection list. Every collection has at least one populated instance in the tested models. The same models are imported, exported, rebuilt one root section at a time using MCP tool implementations, revalidated and compared with the OECM CLI's normalized original.
@@ -34,6 +34,13 @@ Reproduce from repository root with `PYTHONPATH=. python benchmarks/storage.py`.
 A second run with `--entities 20000 --workers 8 --writes 100 --targets 2000 --patches 10` used a ~15.88 MB model, with 800 concurrent checkpoint writes (0.093 s), 4,000 claims (0.062 s in one transaction), coverage report (0.114 s), ten patches (2.168 s) and a 50.03 MB database after WAL checkpoint. Both runs verified historical model equality and current revision content. Sample local timings are not performance guarantees; hardware, data compressibility and concurrent workload affect results. No LLM, MCP transport or CLI validation time is included.
 
 Regression tests exercise the v1-to-v2 migration with legacy TEXT and compressed BLOB history, preserved context and decisions, historical equality after reopen, database integrity, and concurrent context/model writes during deliberately paused import/migration. A stale prepared model is rejected; replayed prepared requests do not repeat validation.
+
+## Review hardening (0.3.0)
+
+- Native OECM projection tested against the reference CLI: selected and unresolved claims, source deduplication, citations, normal and deprecated alternatives, entity coverage, reliability, stale decisions, and unknown targets.
+- Canonical identity search, Unicode case-folded record search, provisional bindings and claim withdrawal; complete working-context report retains original records.
+- Mixed legacy/checkpoint/delta history, JSON numeric equality, immutable patch inputs, bounded reads, structured tool errors, and harmless skill metadata files.
+- Same 5,000-entity benchmark in 0.3.0: 9.00 MB after ten patches versus 12.41 MB in 0.2.0 and 47.65 MB in 0.1.0 (single synthetic run; data and hardware affect results). Checkpoints are retained, and historical revisions are reconstructed exactly.
 
 ## Boundaries
 

@@ -1,0 +1,36 @@
+name: Builder tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/checkout@v4
+        with:
+          repository: apostx/open-enterprise-context-model
+          ref: ab26bec86b438a7817a01fd79ccf718b37865f1a
+          path: .reference-oecm
+          persist-credentials: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: .reference-oecm
+      - run: python -m pip install . mcp==1.29.0
+      - run: python -m unittest discover -s tests -v
+        env:
+          OECM_CHECKOUT: ${{ github.workspace }}/.reference-oecm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tests/mcp-client
+      - run: npm test && MCP_NEGOTIATION=auto npm test
+        working-directory: tests/mcp-client

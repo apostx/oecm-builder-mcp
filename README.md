@@ -13,6 +13,7 @@ pip install -e .
 export OECM_BUILDER_DB=/absolute/private/workspace/model.sqlite
 export OECM_CHECKOUT=/absolute/path/open-enterprise-context-model
 export OECM_BUILDER_EXPORT=/absolute/private/workspace/model.oecm.json
+export OECM_BUILDER_REPORT=/absolute/private/workspace/model.working.json
 python -m oecm_builder
 ```
 
@@ -25,23 +26,36 @@ claude mcp add --scope user oecm-builder \
   -e OECM_BUILDER_DB=/absolute/private/workspace/model.sqlite \
   -e OECM_CHECKOUT=/absolute/path/open-enterprise-context-model \
   -e OECM_BUILDER_EXPORT=/absolute/private/workspace/model.oecm.json \
+  -e OECM_BUILDER_REPORT=/absolute/private/workspace/model.working.json \
   -- /absolute/path/oecm-builder-mcp/.venv/bin/oecm-builder-mcp
 ```
 
 Every agent can launch its own stdio server process using **the same database path**. The SQLite database is the shared workspace, not a particular process. Use a separate database for unrelated enterprises or security boundaries. There is no exposed network server, discovery scheduler, model provider, or requirement to use any particular AI client.
 
-### Upgrading from 0.1.x
+### Upgrading from 0.1.x or 0.2.x
 
-Stop all agents using the database, make a consistent SQLite backup, then upgrade all their builder installations together. Version 0.2.0 automatically upgrades the local SQLite schema from 1 to 2 on open. It preserves existing data and history, adds lookup indexes, and losslessly compresses new large model-history snapshots. This is separate from OECM specification migrations. Older builder versions cannot open schema 2; retain the backup if a rollback is needed.
+Stop all agents using the database, make a consistent SQLite backup, then upgrade all their builder installations together. Version 0.3.0 automatically upgrades local SQLite schemas 1 or 2 to schema 3. It retains all previous records and snapshots, adds durable target bindings and claim withdrawals, and uses bounded lossless delta history for small patches. Older builder versions cannot open schema 3; retain the backup for rollback. This is separate from OECM specification migrations.
 
 ## Workflow
 
-1. Read `model_overview` and `list_members`/`read_model` for the relevant part. Search shared records and open questions using `list_records`. Read the builder and explanation-planning skills.
-2. Record repositories/projects, source observations, evidence, candidate claims, questions, coverage and checkpoints using `put_record`. Scope is a project or a shared logical area, not necessarily a known OECM entity. Give each fact a stable target key across repositories. Record source path, commit/revision, locator, basis, observed environment and capture time as applicable. Never store credentials or customer payloads.
-3. Decide which evidence is authoritative for the exact fact and scope. `get_claims` shows contradictions and prior decisions. `resolve_claims` records the selected candidate, all known candidates and a reason; `selected: null` explicitly leaves the matter unresolved. Optional model operations commit in the same transaction. New evidence does not erase the old decision, but reopens the target if the candidate set changed. Populate native OECM `sources`, `citations`, `alternatives`, and `coverage` in explicit model patches where valid. The builder does not guess the winning source or force unverified data into the model.
-4. Apply small atomic model patches with the latest revision. Every mutation has a caller-generated stable request ID and actor. If the agent disconnects after the commit, retry identical arguments using the same request ID. If the revision changed, reread and reconcile using a new request ID. Use `test` operations for extra assertions. Store checkpoints regularly; work not written to SQLite cannot be recovered.
-5. Use the guard to write clear business/technical descriptions for the intended reader. Mark coverage per area, save open questions and a checkpoint. Validate the model. A valid schema does not establish truth or completeness.
-6. Export a bundled OECM model, then consume it with the OECM/DomainMap tooling. Keep working reports separate; the model does not include internal checkpoints or claim records unless the agent deliberately maps them to standard OECM knowledge fields.
+1. Read `model_overview`, `search_model` and the relevant JSON Pointer slice. Search shared records and open questions using `list_records`. Read the builder and explanation-planning skills.
+2. Save evidence, candidate claims, questions, coverage and checkpoints with `put_record`. For claims use a qualified OECM entity/member target, e.g. `oecm:/orders-api#/description` or `oecm:orders/api#/description`; the search result gives the canonical prefix. For unknown facts use `pending:shared-key` and later `bind_target` to the canonical target. Existing legacy arbitrary keys are still readable and bindable; new claims require one of the two formats. Never store credentials.
+3. Use `get_claims`, `resolve_claims` and `withdraw_claim` to compare scoped evidence, select an explicitly justified candidate or leave it unresolved. The builder projects native OECM knowledge automatically at export. New claims, withdrawals, and binding changes can make earlier decisions stale. It never automatically chooses the strongest source.
+4. Edit the raw draft with `patch_model` and optimistic revision checks. Use `test` assertions, re-read affected members after conflicts, retry identical requests with the original request ID, and checkpoint often. Reference IDs should remain stable through renames and reordering; explicitly bind old targets if a canonical ID changes, and review index-based member pointers after array changes.
+5. Use the guard to write clear explanations. Record entity coverage as `covered`, `partial` or `uncovered`, with `data.entity` and note. Working-only statuses `unexamined` and `not_applicable` remain available. Use `knowledge_preview`, `validate_model` and `reliability_report` to inspect native projection and gaps.
+6. Export projected OECM and the complete working-context report. Raw reads show the editable draft; use `read_model` with `view: "projected"` for a current projected slice. The export adds native sources, citations, alternatives, coverage and explicitly selected facts. Unmappable information remains in SQLite and the working report. Keep a database backup to preserve raw drafts and all history; reimporting a materialized export is not a workspace restore.
+
+### Knowledge projection
+
+Evidence data accepts native source fields under `source`, a citation `basis` (observed, declared, documented, asserted, inferred), `locator`, `capturedAt`, and `derivedFromEvidenceId`. For example:
+
+```json
+{"source":{"kind":"repository","url":"https://example.com/orders","path":"api.ts","revision":"commit-sha"},"basis":"declared","locator":"createOrder handler"}
+```
+
+A claim can be `{"target":"oecm:orders/api#/description","value":"Creates orders","evidenceIds":["source-1"]}`. An authority decision promotes its selected fact when the entity/member can be safely edited. A competing claim stays a native normal alternative; a withdrawn conflicting claim is deprecated. The projection preserves imported native knowledge, reports stale decisions and unresolved targets, and does not invent entities or parents. Identical source locations are deduplicated; explicit derivation links are used by the official OECM reliability calculation. Scoped uncertainty, questions, coverage areas and withdrawn audit records remain in the working context.
+
+Read `knowledge_preview` for projection issues and `reliability_report` for the official calculation. A selected absence is represented by omission when safely possible; its evidence remains in the report because OECM citations cannot cite an absent member. Existing native citations may prevent replacing a fact until manually reconciled. The current projection supports OECM 1.0; migrate older models first. No fact is guaranteed correct merely because the model validates.
 
 ### Large files without using the agent context
 
@@ -54,18 +68,18 @@ python -m oecm_builder --import old.oecm.json --expected-revision 0 --draft
 python -m oecm_builder --export model.oecm.json --report working-report.json
 ```
 
-The `export_model` tool accepts `write_file: true` to write the configured `OECM_BUILDER_EXPORT` file without returning the full model. The MCP client cannot supply an arbitrary file path. For a draft export pass `draft: true` (CLI: `--draft`); it is explicitly not validated. Strict export is refused if the official validator cannot run or returns a failure. Resolve YAML/includes using the OECM CLI first; this builder deliberately imports resolved JSON rather than following potentially unsafe include references. Original file layout, formatting and comments are not preserved, only model data. DomainMap's currently published main branch may require its own compatible format/converter.
+The `export_model` tool accepts `write_file: true` to write the configured `OECM_BUILDER_EXPORT` file without returning the full model. If `OECM_BUILDER_REPORT` is set, file export also writes the complete working-context report by default; use `write_report: true` to request just the report alongside an inline export. The report includes all current working records, their history, decisions, withdrawals and target bindings, but is not a complete SQLite backup. Inline reads are byte-limited; use small pointers or local files. The MCP client cannot supply an arbitrary file path. For a draft export pass `draft: true` (CLI: `--draft`); it is explicitly not validated. Strict export is refused if the official validator cannot run or returns a failure. Resolve YAML/includes using the OECM CLI first; this builder deliberately imports resolved JSON rather than following potentially unsafe include references. Original file layout, formatting and comments are not preserved, only model data. DomainMap's currently published main branch may require its own compatible format/converter.
 
 ## Tools
 
 | Area | Tools |
 |---|---|
-| Model | `model_overview`, `list_members`, `read_model`, `patch_model` |
+| Model | `model_overview`, `search_model`, `list_members`, `read_model`, `patch_model` |
 | Import / export | `import_model`, `export_model`, `validate_model`, `migrate_model` |
 | Schema | `list_schema` |
 | Context | `put_record`, `get_record`, `list_records`, `record_history` |
-| Evidence & contradictions | `get_claims`, `resolve_claims` |
-| Reports / history | `coverage_report`, `list_history` |
+| Evidence & contradictions | `get_claims`, `resolve_claims`, `bind_target`, `withdraw_claim` |
+| Reports / history | `coverage_report`, `list_history`, `knowledge_preview`, `reliability_report` |
 | Skills fallback | `list_skills`, `get_skill` |
 
 ### Example of shared evidence and model updates
@@ -85,9 +99,11 @@ Call `put_record` with a stable request ID and record ID:
 }
 ```
 
-Create a `claim` record with `data.target`, `data.value` (or `data.absent: true`), and `data.evidenceIds`. Another agent may record a different value for the same target. Use an environment-specific target if environments can legitimately differ. Work records are revisioned, and evidence/claims are immutable; record corrected evidence as a new entry. To create a model member, `patch_model` accepts an expected model revision, reason, and operations such as `[{"op":"add","path":"/name","value":"Order platform"}]`. Supported JSON Patch operations are `add`, `remove`, `replace`, `test`; root replacement/version changes use import/migration. Array edits use JSON Pointer indices and the global revision check to prevent stale-index writes.
+Create a `claim` record with canonical `data.target`, `data.value` (or `data.absent: true`), and `data.evidenceIds`. Another agent may record a different value for the same target. Use an environment-specific target if environments can legitimately differ. Work records are revisioned, and evidence/claims are immutable; record corrected evidence as a new entry. To create a model member, `patch_model` accepts an expected model revision, reason, and operations such as `[{"op":"add","path":"/name","value":"Order platform"}]`. Supported JSON Patch operations are `add`, `remove`, `replace`, `test`; root replacement/version changes use import/migration. Array edits use JSON Pointer indices and the global revision check to prevent stale-index writes.
 
 ## Skills and Text Quality Guard
+
+The sole builder skill source is [oecm_builder/SKILL.md](oecm_builder/SKILL.md), packaged with the server.
 
 The server serves the bundled builder skill and the original **Explanation Planning** skill from `apostx/text-quality-guard-mcp` branch `skill-only-gpt`. See `GUARD_PROVENANCE.md` for verified source blob IDs. Files and references are published through MCP resources and the SEP-2640 Skills extension (`skills/list`, `skills/get`, SHA-256 manifests). The protocol supports modern `2026-07-28` requests and legacy `2025-11-25`/`2025-06-18` handshakes. Use `list_skills` / `get_skill` if a client does not load skills natively. The client controls activation and approval.
 
@@ -113,3 +129,7 @@ MCP_NEGOTIATION=auto npm test
 ```
 
 See [TESTING.md](TESTING.md) for the verified reference revision, coverage and remaining limits.
+
+## License
+
+Apache-2.0, matching the OECM reference project. See [LICENSE](LICENSE).
