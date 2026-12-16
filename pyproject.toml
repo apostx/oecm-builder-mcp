@@ -1,0 +1,15 @@
+[project]
+name = "oecm-builder-mcp"
+version = "0.1.0"
+description = "Local, resumable, multi-agent OECM dataset construction"
+requires-python = ">=3.11"
+dependencies = ["jsonschema>=4.22,<5", "PyYAML>=6,<7"]
+[project.scripts]
+oecm-builder-mcp = "oecm_builder.server:main"
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+[tool.setuptools.packages.find]
+include = ["oecm_builder*"]
+[tool.setuptools.package-data]
+oecm_builder = ["SKILL.md", "vendor/explanation-planning/SKILL.md", "vendor/explanation-planning/references/*.md"]

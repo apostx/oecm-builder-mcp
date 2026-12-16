@@ -1,0 +1,42 @@
+"""Adapter to a locally installed, trusted OECM reference CLI."""
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from .store import check_model
+
+class Validator:
+    def __init__(self, checkout=None):
+        self.checkout=Path(checkout).expanduser().resolve() if checkout else None
+    def run(self, command, model):
+        check_model(model)
+        if not self.checkout: raise ValueError('Set OECM_CHECKOUT to a trusted local OECM checkout with npm dependencies installed')
+        cli=self.checkout/'packages/cli/src/main.ts'
+        if not cli.is_file(): raise ValueError('OECM CLI not found in configured checkout')
+        with tempfile.TemporaryDirectory(prefix='oecm-builder-') as tmp:
+            path=Path(tmp)/'model.json'; path.write_text(json.dumps(model,ensure_ascii=False),encoding='utf-8')
+            args=['node',str(cli),command,str(path)]
+            if command=='validate': args+=['--format','json']
+            proc=subprocess.run(args,cwd=tmp,capture_output=True,text=True,timeout=120,check=False)
+            result={'valid':proc.returncode==0,'exitCode':proc.returncode,'stdout':proc.stdout,'stderr':proc.stderr}
+            if command=='migrate' and proc.returncode==0:
+                result['model']=json.loads(path.read_text(encoding='utf-8'))
+                check_model(result['model'])
+            return result
+    def validate(self, model): return self.run('validate',model)
+    def migrate(self, model):
+        result=self.run('migrate',model)
+        if not result['valid']: raise ValueError('OECM migration failed: '+result['stderr']+' '+result['stdout'])
+        migrated=result['model']; check=self.validate(migrated)
+        if not check['valid']: raise ValueError('Migrated model failed validation')
+        return migrated
+    def schema(self, version, path):
+        if not self.checkout: raise ValueError('OECM_CHECKOUT is not configured')
+        if not version or not all(p.isdigit() for p in version.split('.')) or len(version.split('.'))!=2: raise ValueError('Invalid version')
+        root=(self.checkout/'schemas'/version).resolve()
+        if not root.is_relative_to(self.checkout): raise ValueError('Invalid schema root')
+        if path is None: return {'files':sorted(str(p.relative_to(root)) for p in root.rglob('*.json') if p.resolve().is_relative_to(root))}
+        p=(root/path).resolve()
+        if not p.is_relative_to(root) or p.suffix!='.json' or not p.is_file(): raise ValueError('Unknown schema file')
+        return json.loads(p.read_text(encoding='utf-8'))
