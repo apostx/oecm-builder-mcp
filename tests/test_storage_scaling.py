@@ -72,7 +72,7 @@ class StorageScalingTests(unittest.TestCase):
                 store.db.execute("DROP INDEX decisions_target")
                 store.db.execute("PRAGMA user_version=1")
         with self.open_store() as store:
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(store.snapshot()["model"], model)
             self.assertEqual(store.historical(1)["model"], model)
             self.assertEqual(store.record("q")["data"], {"question": "Which API?"})

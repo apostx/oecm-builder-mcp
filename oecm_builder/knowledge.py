@@ -7,8 +7,17 @@ generated citations or leaves a withdrawn claim's generated assertion behind.
 from collections import defaultdict
 from copy import deepcopy
 from hashlib import sha256
-from .identity import entities, entity_ref, split_target, validate_ref
-from .store import COLLECTIONS, dump, get, json_equal, pointer, patch
+from .identity import entity_ref, split_target, validate_ref
+from .store import (
+    COLLECTIONS,
+    dump,
+    entity_index,
+    get,
+    json_equal,
+    member_baseline,
+    pointer,
+    patch,
+)
 
 BASIS = {"observed", "declared", "documented", "asserted", "inferred"}
 SOURCE_FIELDS = {
@@ -73,12 +82,7 @@ def project(store, raw_model, revision):
             ],
         }
 
-    index = defaultdict(list)
-    for entry in entities(model, COLLECTIONS):
-        index[entry["id"]].append(entry)
-    raw_index = defaultdict(list)
-    for entry in entities(raw_model, COLLECTIONS):
-        raw_index[entry["id"]].append(entry)
+    index = entity_index(model)
 
     def locate(ref):
         return index[ref][0] if len(index[ref]) == 1 else None
@@ -322,9 +326,26 @@ def project(store, raw_model, revision):
                     break
                 if other.startswith(member + "/"):
                     overlapping.update((target, other_target))
-    historical = {revision: raw_index}
+    states = {target: store.target(target) for target in targets}
+    # Decisions recorded before SQLite schema 4 carry no baseline. Rebuild each
+    # revision they need once, keep only the members asked for, and drop the
+    # model, so memory stays at one model whatever the number of decisions.
+    needed = defaultdict(set)
+    for target, state in states.items():
+        if parsed_targets[target] and state["resolved"]:
+            decision = state["decisions"][0]
+            if decision.get("baseline") is None:
+                needed[decision["model_revision"]].add(parsed_targets[target])
+    legacy = {}
+    for oldrev, wanted in needed.items():
+        old_index = entity_index(
+            raw_model if oldrev == revision else store.historical(oldrev)["model"]
+        )
+        for ref, member in wanted:
+            legacy[(oldrev, ref, member)] = member_baseline(old_index, ref, member)
+        del old_index
     for target in targets:
-        state = store.target(target)
+        state = states[target]
         if not state["claims"] and not state["withdrawnClaims"]:
             continue
         parsed = parsed_targets[target]
@@ -354,16 +375,12 @@ def project(store, raw_model, revision):
             decision = state["decisions"][0]
             chosen = next(c for c in state["claims"] if c["id"] == decision["selected"])
             selected = claim_value(chosen)
-            oldrev = decision["model_revision"]
-            if oldrev not in historical:
-                previous = defaultdict(list)
-                for e in entities(store.historical(oldrev)["model"], COLLECTIONS):
-                    previous[e["id"]].append(e)
-                historical[oldrev] = previous
-            old = historical[oldrev].get(ref, [])
-            old_value = value_at(old[0]["value"], member) if len(old) == 1 else MISSING
+            baseline = decision.get("baseline") or legacy[
+                (decision["model_revision"], ref, member)
+            ]
+            old_value = baseline["value"] if "value" in baseline else MISSING
             if not same(current, selected):
-                if len(old) != 1 or not same(current, old_value):
+                if not baseline["found"] or not same(current, old_value):
                     issue(
                         target,
                         "Draft member changed after decision; review before promoting selected fact",

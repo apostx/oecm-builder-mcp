@@ -246,7 +246,7 @@ tool(
 )
 tool(
     "withdraw_claim",
-    "Withdraw an erroneous/outdated claim with reason; original evidence and decisions remain in history.",
+    "Withdraw an erroneous/outdated claim with reason; original evidence and decisions remain in history. Withdrawing a rejected candidate keeps its decision; withdrawing the selected claim makes the decision stale.",
     {"id": NONEMPTY_STRING, "reason": NONEMPTY_STRING},
     ["id", "reason"],
     True,

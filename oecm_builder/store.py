@@ -4,6 +4,7 @@ import sqlite3
 import os
 import re
 import zlib
+from collections import defaultdict
 from copy import deepcopy
 from .identity import fold, split_target, entities
 from hashlib import sha256
@@ -184,6 +185,31 @@ def check_model(model):
     return dump(model)
 
 
+def entity_index(model):
+    index = defaultdict(list)
+    for entry in entities(model, COLLECTIONS):
+        index[entry["id"]].append(entry)
+    return index
+
+
+def member_baseline(index, ref, member):
+    """The draft state of one claim target, small enough to keep per decision."""
+    matches = index.get(ref, [])
+    if len(matches) != 1:
+        return {"found": False}
+    try:
+        return {"found": True, "value": get(matches[0]["value"], member)}
+    except (KeyError, ValueError, IndexError, TypeError):
+        return {"found": True, "absent": True}
+
+
+def parsed_target(target):
+    try:
+        return split_target(target)
+    except ValueError:
+        return None
+
+
 class Conflict(ValueError):
     pass
 
@@ -245,7 +271,7 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         with self.tx():
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 3:
+            if version > 4:
                 raise ValueError("Database schema newer than builder")
             if version == 0:
                 for sql in [
@@ -296,7 +322,16 @@ class Store:
                 self.db.execute(
                     "CREATE INDEX IF NOT EXISTS target_binding_target ON target_bindings(target)"
                 )
-                self.db.execute("PRAGMA user_version=3")
+            if version < 4:
+                # The draft member state at decision time, so projection need
+                # not rebuild a historical model per decision. Older rows stay
+                # NULL and are reconstructed on demand.
+                columns = {
+                    r["name"] for r in self.db.execute("PRAGMA table_info(decisions)")
+                }
+                if "baseline" not in columns:
+                    self.db.execute("ALTER TABLE decisions ADD COLUMN baseline TEXT")
+                self.db.execute("PRAGMA user_version=4")
 
     @contextmanager
     def tx(self, write=True):
@@ -624,6 +659,7 @@ class Store:
         if selected is not None and selected not in actual:
             raise ValueError("Selected claim is not a candidate")
         current = self.revision()
+        latest = None
         if expected != current:
             base = self.rebase_base(expected, current)
             parsed = split_target(target)
@@ -638,18 +674,43 @@ class Store:
         if operations and selected is None:
             raise ValueError("Cannot promote an unresolved decision")
         if operations:
-            model, current = self.apply_patch(expected, operations)
+            latest, current = self.apply_patch(expected, operations)
             result = self.change(
-                current, model, actor, rationale, "resolution", operations
+                current, latest, actor, rationale, "resolution", operations
             )
             rev = result["revision"]
         else:
             rev = current
+        # Keep the member's draft state at revision `rev` with the decision,
+        # so export can tell an untouched member from an independent edit.
+        baseline = None
+        parsed = parsed_target(target)
+        if parsed:
+            if latest is None:
+                latest = self.snapshot()["model"]
+            baseline = dump(member_baseline(entity_index(latest), *parsed))
         self.db.execute(
-            "INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?)",
-            (id, target, selected, dump(sorted(actual)), rationale, actor, now(), rev),
+            "INSERT INTO decisions(id,target,selected,claims,rationale,actor,at,model_revision,baseline) VALUES(?,?,?,?,?,?,?,?,?)",
+            (
+                id,
+                target,
+                selected,
+                dump(sorted(actual)),
+                rationale,
+                actor,
+                now(),
+                rev,
+                baseline,
+            ),
         )
         return {"decisionId": id, "revision": rev, "selected": selected}
+
+    @staticmethod
+    def decision(row):
+        d = dict(row, claims=load(row["claims"]))
+        if d.get("baseline") is not None:
+            d["baseline"] = load(d["baseline"])
+        return d
 
     def target(self, target):
         target = self.canonical_target(target)
@@ -657,9 +718,9 @@ class Store:
         rows = self.db.execute(
             "SELECT * FROM decisions WHERE target=? ORDER BY rowid DESC", (target,)
         ).fetchall()
-        decisions = [dict(r, claims=load(r["claims"])) for r in rows]
+        decisions = [self.decision(r) for r in rows]
         prior_bound = [
-            dict(r, claims=load(r["claims"]))
+            self.decision(r)
             for r in self.db.execute(
                 "WITH RECURSIVE bound(key) AS (SELECT ? UNION SELECT b.provisional FROM target_bindings b JOIN bound ON b.target=bound.key) SELECT d.* FROM decisions d JOIN bound ON d.target=bound.key WHERE d.target<>? ORDER BY d.rowid DESC",
                 (target, target),
@@ -675,10 +736,14 @@ class Store:
             )
             if not any(json_equal(value, existing) for existing in values):
                 values.append(value)
+        # A decision holds while its selected claim is active and no claim has
+        # joined since. Withdrawing a rejected candidate leaves it standing.
+        active = {c["id"] for c in claims}
         resolved = bool(
             current
             and current["selected"]
-            and set(current["claims"]) == {c["id"] for c in claims}
+            and current["selected"] in active
+            and active <= set(current["claims"])
         )
         return {
             "target": target,
@@ -704,7 +769,7 @@ class Store:
                 )
             ],
             "decisions": [
-                dict(r, claims=load(r["claims"]))
+                self.decision(r)
                 for r in self.db.execute("SELECT * FROM decisions ORDER BY rowid")
             ],
             "withdrawals": [

@@ -362,6 +362,137 @@ class KnowledgeTests(unittest.TestCase):
         self.assertTrue(error["isError"])
         self.assertEqual(error["structuredContent"]["error"]["code"], "NOT_FOUND")
 
+    def decide_contested(self, count):
+        """One contested description per component, each decided at its own revision."""
+        self.seed(
+            {
+                "oecm": "1.0",
+                "components": {f"c{i}": {"description": "old"} for i in range(count)},
+            }
+        )
+        for i in range(count):
+            target = f"oecm:/c{i}#/description"
+            self.record(f"a{i}", "claim", {"target": target, "value": "A"})
+            self.record(f"b{i}", "claim", {"target": target, "value": "B"})
+            self.write(
+                "resolve_claims",
+                id=f"d{i}",
+                target=target,
+                selected=f"a{i}",
+                claim_ids=[f"a{i}", f"b{i}"],
+                rationale="provider code",
+                expected_revision=self.store.revision(),
+            )
+            self.write(
+                "patch_model",
+                expected_revision=self.store.revision(),
+                reason="unrelated edit",
+                operations=[
+                    {"op": "add", "path": f"/components/c{i}/title", "value": "T"}
+                ],
+            )
+
+    def count_historical_reads(self):
+        calls = []
+        original = self.store.historical
+
+        def counted(revision):
+            calls.append(revision)
+            return original(revision)
+
+        self.store.historical = counted
+        self.addCleanup(setattr, self.store, "historical", original)
+        return calls
+
+    def test_withdrawn_rejected_candidate_keeps_decision(self):
+        self.seed(
+            {"oecm": "1.0", "components": {"api": {"description": "Old text"}}}
+        )
+        target = "oecm:/api#/description"
+        self.record("win", "claim", {"target": target, "value": "Winner"})
+        self.record("lose", "claim", {"target": target, "value": "Loser"})
+        self.write(
+            "resolve_claims",
+            id="d",
+            target=target,
+            selected="win",
+            claim_ids=["win", "lose"],
+            rationale="provider code",
+            expected_revision=1,
+        )
+        self.write("withdraw_claim", id="lose", reason="outdated wiki")
+        self.assertTrue(self.server.call("get_claims", {"target": target})["resolved"])
+        result = self.server.call("export_model", {"draft": True})
+        api = result["model"]["components"]["api"]
+        self.assertEqual(api["description"], "Winner")
+        self.assertEqual(
+            [(x["value"], x["rank"]) for x in api["alternatives"]],
+            [("Loser", "deprecated")],
+        )
+        self.assertEqual(result["knowledgeProjection"]["issues"], [])
+        report = self.server.call("coverage_report", {})
+        self.assertEqual(report["unresolvedContradictionTargets"], [])
+        # Withdrawing the selected claim does make the decision stale.
+        self.write("withdraw_claim", id="win", reason="wrong revision")
+        self.assertFalse(self.server.call("get_claims", {"target": target})["resolved"])
+        result = self.server.call("export_model", {"draft": True})
+        api = result["model"]["components"]["api"]
+        self.assertEqual(api["description"], "Old text")
+        self.assertIn(
+            "stale",
+            result["knowledgeProjection"]["issues"][0]["reason"],
+        )
+
+    def test_projection_reads_no_history_for_new_decisions(self):
+        self.decide_contested(20)
+        calls = self.count_historical_reads()
+        preview = self.server.call("knowledge_preview", {})
+        self.assertEqual(calls, [])
+        self.assertEqual(preview["selectedFacts"], 20)
+        self.assertEqual(preview["issueCount"], 0)
+        decision = self.server.call("get_claims", {"target": "oecm:/c0#/description"})[
+            "decisions"
+        ][0]
+        self.assertEqual(decision["baseline"], {"found": True, "value": "old"})
+
+    def test_schema_3_decisions_without_baseline(self):
+        self.decide_contested(5)
+        expected = self.server.call("export_model", {"draft": True})["model"]
+        # Recreate the schema 3 shape: decisions without the baseline column.
+        with self.store.tx():
+            self.store.db.execute("ALTER TABLE decisions DROP COLUMN baseline")
+            self.store.db.execute("PRAGMA user_version=3")
+        self.store.db.close()
+        self.store = Store(Path(self.temp.name) / "db.sqlite")
+        self.addCleanup(self.store.db.close)
+        self.server = Server(self.store, Validator(), Skills())
+        version = self.store.db.execute("PRAGMA user_version").fetchone()[0]
+        self.assertEqual(version, 4)
+        revisions = {
+            r[0] for r in self.store.db.execute("SELECT model_revision FROM decisions")
+        }
+        self.assertEqual(len(revisions), 5)
+        calls = self.count_historical_reads()
+        exported = self.server.call("export_model", {"draft": True})["model"]
+        self.assertEqual(exported, expected)
+        # Each needed revision is rebuilt once, not once per target and kept.
+        self.assertEqual(sorted(calls), sorted(revisions))
+        # An independent edit after a legacy decision still blocks promotion.
+        self.write(
+            "patch_model",
+            expected_revision=self.store.revision(),
+            reason="later discovery",
+            operations=[
+                {"op": "replace", "path": "/components/c0/description", "value": "new"}
+            ],
+        )
+        result = self.server.call("export_model", {"draft": True})
+        self.assertEqual(result["model"]["components"]["c0"]["description"], "new")
+        self.assertEqual(
+            [i["target"] for i in result["knowledgeProjection"]["issues"]],
+            ["oecm:/c0#/description"],
+        )
+
     def test_skill_metadata_file_ignored(self):
         root = Path(self.temp.name) / "guard"
         root.mkdir()
