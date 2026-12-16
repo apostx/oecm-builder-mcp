@@ -91,7 +91,7 @@ tool(
 )
 tool(
     "patch_model",
-    "Atomically apply add/remove/replace/test JSON Pointer operations to the draft. Requires expected revision; keep uncertain claims in records.",
+    "Atomically apply add/remove/replace/test JSON Pointer operations to the draft. Requires the revision originally read. Safely rebases disjoint object edits; conflicts on changed targets, positional arrays or imports/migrations. Keep uncertain claims in records.",
     {
         "expected_revision": NONNEGATIVE_INTEGER,
         "operations": JSON_PATCH_OPERATIONS,
@@ -376,7 +376,7 @@ tool(
 
 MODERN = "2026-07-28"
 LEGACY = ["2025-11-25", "2025-06-18"]
-INFO = {"name": "oecm-builder-mcp", "version": "0.3.0"}
+INFO = {"name": "oecm-builder-mcp", "version": "0.4.0"}
 CAPABILITIES = {
     "tools": {},
     "resources": {},
@@ -656,10 +656,11 @@ class Server:
                 )
             expected = a["expected_revision"]
             if name == "patch_model":
-                snap = s.snapshot()
-                check_revision(expected, snap["revision"])
-                model = patch(snap["model"], a["operations"])
-                kind = "patch"
+                model, current = s.apply_patch(expected, a["operations"])
+                result = s.change(current, model, actor, a["reason"], "patch", a["operations"])
+                if current != expected:
+                    result["rebasedFrom"] = expected
+                return result
             elif name == "import_model":
                 model = prepared
                 kind = "import"
