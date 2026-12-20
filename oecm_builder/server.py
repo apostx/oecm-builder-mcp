@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator, ValidationError
 from .store import Store, patch, check_model, get, COLLECTIONS, Conflict
 from .identity import search, split_target
 from .knowledge import project, BASIS
-from .validation import Validator
+from .validation import Validator, diagnostics
 from .skills import Skills
 
 NONEMPTY_STRING = {"type": "string", "minLength": 1}
@@ -252,6 +252,24 @@ tool(
     True,
 )
 tool(
+    "list_changes",
+    "List what an author's model revisions after a revision changed: the smallest changed members, the revision that first changed each, and later revisions of other actors that changed the same member, something inside it or around it. Also the author's claims and coverage records since. Use it to review a session's work.",
+    {"author": NONEMPTY_STRING, "after_revision": NONNEGATIVE_INTEGER},
+    ["author", "after_revision"],
+)
+tool(
+    "revert_changes",
+    "Undo an author's changes after a revision in one new revision: members go back to what they were, the author's claims are withdrawn, coverage records go back to their previous version. Evidence, questions and other records stay. Refused, changing nothing, if another actor changed the same members or coverage records later, or the model was imported or migrated since.",
+    {
+        "author": NONEMPTY_STRING,
+        "after_revision": NONNEGATIVE_INTEGER,
+        "expected_revision": NONNEGATIVE_INTEGER,
+        "reason": NONEMPTY_STRING,
+    },
+    ["author", "after_revision", "expected_revision", "reason"],
+    True,
+)
+tool(
     "knowledge_preview",
     "Preview projection summary and issues without mutating draft. Use export_model for complete projected OECM.",
     {
@@ -386,8 +404,13 @@ INSTRUCTIONS = "Local OECM builder. Read skill://oecm-builder/build-oecm/SKILL.m
 
 
 class Server:
-    def __init__(self, store, validator, skills, export_path=None, report_path=None):
+    def __init__(
+        self, store, validator, skills, export_path=None, report_path=None, actor=None
+    ):
         self.store = store
+        # An actor the operator fixes for this server process: every write is recorded under
+        # it, whatever actor the client names, so that a session's work can be told apart.
+        self.actor = actor
         self.validator = validator
         self.skills = skills
         self.initialized = False
@@ -527,21 +550,30 @@ class Server:
                 "history": [s.decoded(r) for r in rows[:limit]],
                 "nextAfter": rows[limit - 1]["revision"] if len(rows) > limit else None,
             }
+        if name == "list_changes":
+            with s.tx(write=False):
+                found = s.changes(a["author"], a["after_revision"])
+            found.pop("_before")
+            return found
         if name == "validate_model":
             if "revision" in a:
                 snap = s.historical(a["revision"])
+                result = v.validate(snap["model"])
                 return {
                     "revision": snap["revision"],
                     "view": "raw historical",
-                    **v.validate(snap["model"]),
+                    **result,
+                    "diagnostics": diagnostics(result),
                 }
             with s.tx(write=False):
                 snap = s.snapshot()
                 model, summary = project(s, snap["model"], snap["revision"])
+            result = v.validate(model)
             return {
                 "revision": snap["revision"],
                 "projection": summary,
-                **v.validate(model),
+                **result,
+                "diagnostics": diagnostics(result),
             }
         if name == "export_model":
             if a.get("write_file", False) and not self.export_path:
@@ -598,6 +630,7 @@ class Server:
                     result["validation"] = {
                         "valid": result["validation"]["valid"],
                         "exitCode": result["validation"]["exitCode"],
+                        "diagnostics": result["validation"]["diagnostics"],
                     }
             return result
 
@@ -628,7 +661,19 @@ class Server:
             return v.migrate(snap["model"])
 
         def action(prepared=None):
-            actor = a["actor"]
+            actor = self.actor or a["actor"]
+            # The actor a client named under a fixed one stays visible in model history.
+            reason = a.get("reason")
+            if self.actor and a["actor"] != self.actor and reason is not None:
+                reason = f"{reason} (named {a['actor']})"
+            if name == "revert_changes":
+                return s.revert(
+                    a["author"],
+                    a["after_revision"],
+                    a["expected_revision"],
+                    actor,
+                    reason,
+                )
             if name == "bind_target":
                 return s.bind_target(a["provisional"], a["target"], actor, a["reason"])
             if name == "withdraw_claim":
@@ -657,7 +702,7 @@ class Server:
             expected = a["expected_revision"]
             if name == "patch_model":
                 model, current = s.apply_patch(expected, a["operations"])
-                result = s.change(current, model, actor, a["reason"], "patch", a["operations"])
+                result = s.change(current, model, actor, reason, "patch", a["operations"])
                 if current != expected:
                     result["rebasedFrom"] = expected
                 return result
@@ -673,7 +718,7 @@ class Server:
                 expected,
                 model,
                 actor,
-                a["reason"],
+                reason,
                 kind,
                 a.get("operations") if kind == "patch" else None,
             )
@@ -708,6 +753,7 @@ class Server:
         validation = None
         if not draft:
             validation = self.validator.validate(model)
+            validation = {**validation, "diagnostics": diagnostics(validation)}
             if not validation["valid"]:
                 raise ValueError(
                     "Export rejected: "
@@ -953,6 +999,7 @@ def main():
         Skills(os.getenv("OECM_GUARD_SKILL_DIR")),
         os.getenv("OECM_BUILDER_EXPORT"),
         os.getenv("OECM_BUILDER_REPORT"),
+        os.getenv("OECM_BUILDER_ACTOR") or None,
     )
     if args.import_file and args.export:
         p.error("Choose import or export, not both")
