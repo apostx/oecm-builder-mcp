@@ -8,6 +8,27 @@ from pathlib import Path
 from .store import check_model
 
 
+def diagnostics(result):
+    """The diagnostics of the reference CLI's JSON report: code, severity, message and the JSON
+    Pointer of the value, as the CLI gives them; none when it wrote no report."""
+    try:
+        report = json.loads(result.get("stdout") or "")
+    except ValueError:
+        return []
+    found = []
+    for each in report.get("results", []) if isinstance(report, dict) else []:
+        for diagnostic in each.get("diagnostics", []) if isinstance(each, dict) else []:
+            if isinstance(diagnostic, dict):
+                found.append(
+                    {
+                        key: diagnostic[key]
+                        for key in ("code", "severity", "message", "path")
+                        if key in diagnostic
+                    }
+                )
+    return found
+
+
 class Validator:
     def __init__(self, checkout=None):
         self.checkout = Path(checkout).expanduser().resolve() if checkout else None

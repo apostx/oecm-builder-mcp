@@ -30,6 +30,8 @@ claude mcp add --scope user oecm-builder \
   -- /absolute/path/oecm-builder-mcp/.venv/bin/oecm-builder-mcp
 ```
 
+An orchestrator that starts a server process for one agent session can set `OECM_BUILDER_ACTOR` for it: every write of that process is then recorded under that actor, whatever actor the client names (model history keeps the named one in the reason). `list_changes` then shows what the session changed since a revision, and `revert_changes` undoes it in one new revision when no other actor changed the same members since: members go back to what they were, the session's claims are withdrawn and its coverage records go back to their previous version, while its evidence and questions stay.
+
 Every agent can launch its own stdio server process using **the same database path**. The SQLite database is the shared workspace, not a particular process. Use a separate database for unrelated enterprises or security boundaries. There is no exposed network server, discovery scheduler, model provider, or requirement to use any particular AI client.
 
 ### Upgrading from 0.1.x, 0.2.x or 0.3.x
@@ -55,7 +57,7 @@ Evidence data accepts native source fields under `source`, a citation `basis` (o
 
 A claim can be `{"target":"oecm:orders/api#/description","value":"Creates orders","evidenceIds":["source-1"]}`. An authority decision promotes its selected fact when the entity/member can be safely edited. While no current decision is carried by the export, a competing claim is a native `normal` alternative, an open contradiction. Once a current decision is promoted, its rejected candidates become `deprecated` alternatives whose note gives the decision and its rationale, so OECM reliability no longer counts them as contradictions; a withdrawn conflicting claim is deprecated as well. The projection preserves imported native knowledge, reports stale decisions and unresolved targets, and does not invent entities or parents. Identical source locations are deduplicated; explicit derivation links are used by the official OECM reliability calculation. Scoped uncertainty, questions, coverage areas and withdrawn audit records remain in the working context.
 
-Read `knowledge_preview` for projection issues and `reliability_report` for the official calculation. A selected absence is represented by omission when safely possible; its evidence remains in the report because OECM citations cannot cite an absent member. Existing native citations may prevent replacing a fact until manually reconciled. The current projection supports OECM 1.0; migrate older models first. No fact is guaranteed correct merely because the model validates.
+`validate_model` returns the reference CLI's diagnostics as a structured `diagnostics` list (code, severity, message and JSON Pointer), beside its raw output. Read `knowledge_preview` for projection issues and `reliability_report` for the official calculation. A selected absence is represented by omission when safely possible; its evidence remains in the report because OECM citations cannot cite an absent member. Existing native citations may prevent replacing a fact until manually reconciled. The current projection supports OECM 1.0; migrate older models first. No fact is guaranteed correct merely because the model validates.
 
 ### Large files without using the agent context
 
@@ -80,6 +82,7 @@ The `export_model` tool accepts `write_file: true` to write the configured `OECM
 | Context | `put_record`, `get_record`, `list_records`, `record_history` |
 | Evidence & contradictions | `get_claims`, `resolve_claims`, `bind_target`, `withdraw_claim` |
 | Reports / history | `coverage_report`, `list_history`, `knowledge_preview`, `reliability_report` |
+| Review / undo | `list_changes`, `revert_changes` |
 | Skills fallback | `list_skills`, `get_skill` |
 
 ### Example of shared evidence and model updates

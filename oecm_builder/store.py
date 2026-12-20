@@ -255,6 +255,64 @@ def guard_member(base, current, path):
         raise Conflict("Target changed at " + path + "; reread and reconcile")
 
 
+def escape(key):
+    return str(key).replace("~", "~0").replace("/", "~1")
+
+
+def differences(before, after, path=""):
+    """The smallest JSON pointers at which two models differ: objects are compared member by
+    member, arrays and scalars as a whole, because array positions are not stable identities."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        found = []
+        for key in sorted(set(before) | set(after)):
+            found += differences(
+                before.get(key, _MISSING), after.get(key, _MISSING), path + "/" + escape(key)
+            )
+        return found
+    if before is _MISSING and after is _MISSING:
+        return []
+    if before is _MISSING or after is _MISSING or not json_equal(before, after):
+        return [path]
+    return []
+
+
+def same(a, b):
+    return a is b if a is _MISSING or b is _MISSING else json_equal(a, b)
+
+
+def overlaps(a, b):
+    """Whether one pointer is the other or lies inside it."""
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def value_at(model, path):
+    try:
+        return get(model, path)
+    except (KeyError, IndexError, ValueError):
+        return _MISSING
+
+
+def restored(value, path, inside):
+    """A value with the members inside it that were changed before set back to what they were,
+    from (pointer, value) pairs. A member whose object is gone stays as it is: whoever removed
+    the object changed what is around it, which the caller reports as a conflict."""
+    if value is _MISSING or not inside:
+        return value
+    value = deepcopy(value)
+    for child, before in inside:
+        parts = pointer(child[len(path) :])
+        node = value
+        for part in parts[:-1]:
+            node = node.get(part) if isinstance(node, dict) else None
+        if not isinstance(node, dict):
+            continue
+        if before is _MISSING:
+            node.pop(parts[-1], None)
+        else:
+            node[parts[-1]] = deepcopy(before)
+    return value
+
+
 class Store:
     def __init__(self, path):
         path = Path(path).expanduser().resolve()
@@ -419,6 +477,178 @@ class Store:
         if delta is not None:
             self.db.execute("INSERT INTO history_deltas VALUES(?,?)", (rev, delta))
         return {"revision": rev, "oecm": model["oecm"]}
+
+    def changes(self, author, after):
+        """What an author's model revisions since a revision changed.
+
+        Each change is the smallest member that the author's revisions changed, with the
+        revision that first did, and the later revisions of other actors that changed the same
+        member, something inside it or around it. A model imported or migrated since cannot be
+        traced across.
+        """
+        current = self.revision()
+        if after > current:
+            raise Conflict("Revision is newer than the model")
+        self.historical(after)
+        if self.db.execute(
+            "SELECT 1 FROM history WHERE revision>? AND kind IN ('import','migration') LIMIT 1",
+            (after,),
+        ).fetchone():
+            raise Conflict(
+                "The model was imported or migrated since that revision; its changes cannot be traced across it"
+            )
+        rows = self.db.execute(
+            "SELECT h.revision,h.actor,h.reason,h.at,h.kind,h.data,d.operations FROM history h "
+            "LEFT JOIN history_deltas d ON h.revision=d.revision WHERE h.revision>? ORDER BY h.revision",
+            (after,),
+        ).fetchall()
+        model = self.historical(after)["model"]
+        touched = {}  # pointer -> {"first": revision, "before": value}
+        foreign = []
+        revisions = []
+        for row in rows:
+            before = model
+            if row["operations"] is not None:
+                model = patch(deepcopy(before), history_load(row["operations"]))
+            else:
+                model = history_load(row["data"])
+            paths = differences(before, model)
+            if row["actor"] != author:
+                foreign.append((row["revision"], row["actor"], paths))
+                continue
+            revisions.append(
+                {"revision": row["revision"], "reason": row["reason"], "at": row["at"], "kind": row["kind"]}
+            )
+            for path in paths:
+                if path in touched or any(path.startswith(known + "/") for known in touched):
+                    continue
+                inside = [(known, entry) for known, entry in touched.items() if known.startswith(path + "/")]
+                first = min([row["revision"], *(entry["first"] for _, entry in inside)])
+                value = restored(
+                    value_at(before, path), path, [(known, entry["before"]) for known, entry in inside]
+                )
+                for known, _ in inside:
+                    del touched[known]
+                touched[path] = {"first": first, "before": value}
+        # A member the author changed and changed back is no change.
+        for path in [p for p, entry in touched.items() if same(entry["before"], value_at(model, p))]:
+            del touched[path]
+        changes = []
+        for path in sorted(touched):
+            entry = touched[path]
+            later = [
+                {"revision": revision, "actor": actor}
+                for revision, actor, paths in foreign
+                if revision > entry["first"] and any(overlaps(path, other) for other in paths)
+            ]
+            changes.append(
+                {
+                    "path": path,
+                    "firstRevision": entry["first"],
+                    "existedBefore": entry["before"] is not _MISSING,
+                    "changedLaterBy": later,
+                }
+            )
+        return {
+            "revision": current,
+            "author": author,
+            "after": after,
+            "revisions": revisions,
+            "changes": changes,
+            "records": self.author_records(author, after),
+            "_before": {path: entry["before"] for path, entry in touched.items()},
+        }
+
+    def author_records(self, author, after):
+        """The claims and coverage records an author wrote while the model was at or after a
+        revision, and whether another actor wrote the same coverage record later."""
+        rows = self.db.execute(
+            "SELECT h.id,r.kind,MIN(h.revision) AS first FROM record_history h JOIN records r ON r.id=h.id "
+            "WHERE h.actor=? AND h.model_revision>=? AND r.kind IN ('claim','coverage') GROUP BY h.id ORDER BY h.id",
+            (author, after),
+        ).fetchall()
+        found = []
+        for row in rows:
+            entry = {"id": row["id"], "kind": row["kind"]}
+            if row["kind"] == "claim":
+                entry["withdrawn"] = bool(
+                    self.db.execute(
+                        "SELECT 1 FROM claim_withdrawals WHERE claim_id=?", (row["id"],)
+                    ).fetchone()
+                )
+            else:
+                entry["changedLaterBy"] = [
+                    r["actor"]
+                    for r in self.db.execute(
+                        "SELECT actor FROM record_history WHERE id=? AND revision>? AND actor!=? ORDER BY revision",
+                        (row["id"], row["first"], author),
+                    )
+                ]
+                entry["createdByAuthor"] = row["first"] == 1
+            found.append(entry)
+        return found
+
+    def revert(self, author, after, expected, writer, reason):
+        """Undoes an author's changes since a revision in one new revision: the model members
+        are set back to what they were, the author's claims are withdrawn, and the coverage
+        records the author wrote go back to their previous version (or, when the author
+        created them, to not_applicable). Evidence, questions and other records stay. Nothing
+        changes if another actor changed the same members or coverage records later."""
+        found = self.changes(author, after)
+        current = found["revision"]
+        if current != expected:
+            raise Conflict(
+                f"Model revision conflict: current={current}, expected={expected}; reread and reconcile"
+            )
+        blocked = [change["path"] for change in found["changes"] if change["changedLaterBy"]] + [
+            record["id"]
+            for record in found["records"]
+            if record["kind"] == "coverage" and record["changedLaterBy"]
+        ]
+        if blocked:
+            raise Conflict(
+                "Other actors changed these since; reconcile them by hand: " + ", ".join(blocked)
+            )
+        operations = []
+        for change in found["changes"]:
+            before = found["_before"][change["path"]]
+            if before is _MISSING:
+                operations.append({"op": "remove", "path": change["path"]})
+            else:
+                operations.append({"op": "add", "path": change["path"], "value": before})
+        result = {"revision": current, "reverted": len(operations)}
+        if operations:
+            model = patch(self.snapshot()["model"], operations)
+            result = {**self.change(current, model, writer, reason, "patch", operations), "reverted": len(operations)}
+        withdrawn = 0
+        restored_records = 0
+        for record in found["records"]:
+            if record["kind"] == "claim":
+                if not record["withdrawn"]:
+                    self.withdraw_claim(record["id"], writer, reason)
+                    withdrawn += 1
+                continue
+            current_record = self.record(record["id"])
+            previous = self.db.execute(
+                "SELECT data,status FROM record_history WHERE id=? AND revision<(SELECT MIN(revision) FROM record_history WHERE id=? AND actor=? AND model_revision>=?) ORDER BY revision DESC LIMIT 1",
+                (record["id"], record["id"], author, after),
+            ).fetchone()
+            if previous:
+                data, status = load(previous["data"]), previous["status"]
+            else:
+                data = {**current_record["data"], "note": "Reverted: " + reason}
+                status = "not_applicable"
+            self.put_record(
+                record["id"],
+                current_record["kind"],
+                current_record["scope"],
+                status,
+                data,
+                writer,
+                current_record["revision"],
+            )
+            restored_records += 1
+        return {**result, "withdrawnClaims": withdrawn, "restoredCoverage": restored_records}
 
     def rebase_base(self, expected, current):
         if expected > current:
