@@ -12,7 +12,7 @@ A plan for a workspace whose systems are analysed already. What 1.1 adds, and wh
 
 | Check | Why |
 |---|---|
-| Every tool that reads the exported model reads 1.1 | A tool for 1.0 refuses a model that states 1.1. **DomainMap reads only 1.0 for now**, and so does its LikeC4 page. Files that oecm-tools exports, such as OpenAPI, Structurizr or Backstage, stay the same. |
+| Every tool that reads the exported model reads 1.1 | A tool for 1.0 refuses a model that states 1.1. DomainMap and its LikeC4 page read both, from the version that replaced DomainMap's own dataset format: update a copy that you host. They show the model as before, and **not yet what 1.1 adds**, such as `aiResources`. Files that oecm-tools exports, such as OpenAPI, Structurizr or Backstage, stay the same. |
 | Version 1.1 is released | Until then its schemas can still change. Try the plan on a copy of the database, and keep `OECM_CHECKOUT` at a pinned commit. |
 | `OECM_CHECKOUT` can migrate from 1.0 | An older checkout answers `migrate_model` with `"unchanged": true` and leaves the model at 1.0. |
 | The model needs something of 1.1 | If not, stay at 1.0: there is nothing to gain. |
