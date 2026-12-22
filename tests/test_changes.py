@@ -225,6 +225,30 @@ class ChangesTests(unittest.TestCase):
         self.assertEqual(store.record("coverage-fx")["status"], "not_applicable")
         self.assertEqual(store.record("e1")["kind"], "evidence")
 
+    def test_lists_whether_a_claim_was_withdrawn(self):
+        self.start()
+        self.write(
+            "put_record", "unit", id="e1", kind="evidence", scope="ledger", status="recorded",
+            data={"locator": "Ledger.kt"}, expected_revision=0,
+        )
+        for id, value in [("c1", "Books."), ("c2", "Books twice.")]:
+            self.write(
+                "put_record", "unit", id=id, kind="claim", scope="ledger", status="open",
+                data={"target": "oecm:/ledger#/summary", "value": value, "evidenceIds": ["e1"]},
+                expected_revision=0,
+            )
+        self.write("withdraw_claim", "unit", id="c2", reason="the code books once")
+
+        def listed(**filters):
+            records = self.s.call("list_records", filters)["records"]
+            return {r["id"]: r.get("withdrawn") for r in records}
+
+        self.assertEqual(listed(), {"c1": False, "c2": True, "e1": None})
+        self.assertEqual(listed(withdrawn=False), {"c1": False})
+        self.assertEqual(listed(withdrawn=True), {"c2": True})
+        self.assertEqual(listed(kind="claim", include_data=False), {"c1": False, "c2": True})
+        self.assertNotIn("withdrawn", self.s.call("list_records", {"kind": "evidence"})["records"][0])
+
     def test_refuses_coverage_another_actor_wrote_since(self):
         after = self.start()
         self.write(

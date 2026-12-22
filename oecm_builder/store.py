@@ -787,38 +787,52 @@ class Store:
         after="",
         limit=50,
         include_data=True,
+        withdrawn=None,
     ):
-        where = ["id > ?"]
+        # A claim says whether it was withdrawn, and withdrawn=False lists the live ones only.
+        where = ["r.id > ?"]
         args = [after]
         for k, v in [("kind", kind), ("scope", scope), ("status", status)]:
             if v is not None:
-                where.append(k + " = ?")
+                where.append("r." + k + " = ?")
                 args.append(v)
         if search is not None:
             where.append(
-                "(instr(unicode_fold(data),unicode_fold(?)) > 0 OR instr(unicode_fold(id),unicode_fold(?)) > 0 OR instr(unicode_fold(scope),unicode_fold(?)) > 0)"
+                "(instr(unicode_fold(r.data),unicode_fold(?)) > 0 OR instr(unicode_fold(r.id),unicode_fold(?)) > 0 OR instr(unicode_fold(r.scope),unicode_fold(?)) > 0)"
             )
             args += [search] * 3
+        if withdrawn is not None:
+            where.append("r.kind = 'claim' AND (w.claim_id IS NOT NULL) = ?")
+            args.append(int(withdrawn))
         columns = (
-            "*"
+            "r.*"
             if include_data
-            else "id,kind,scope,revision,status,actor,at,model_revision"
+            else "r.id,r.kind,r.scope,r.revision,r.status,r.actor,r.at,r.model_revision"
         )
         rows = self.db.execute(
             "SELECT "
             + columns
-            + " FROM records WHERE "
+            + ", w.claim_id IS NOT NULL AS withdrawn"
+            + " FROM records r LEFT JOIN claim_withdrawals w ON w.claim_id = r.id WHERE "
             + " AND ".join(where)
-            + " ORDER BY id LIMIT ?",
+            + " ORDER BY r.id LIMIT ?",
             (*args, limit + 1),
         ).fetchall()
-        return {
-            "records": [
+
+        def listed(r):
+            entry = (
                 self.decoded(r)
                 if include_data
                 else {k: v for k, v in dict(r).items() if k != "data"}
-                for r in rows[:limit]
-            ],
+            )
+            if entry["kind"] == "claim":
+                entry["withdrawn"] = bool(entry["withdrawn"])
+            else:
+                entry.pop("withdrawn")
+            return entry
+
+        return {
+            "records": [listed(r) for r in rows[:limit]],
             "nextAfter": rows[limit - 1]["id"] if len(rows) > limit else None,
         }
 
