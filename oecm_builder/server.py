@@ -131,7 +131,7 @@ tool(
 )
 tool(
     "list_schema",
-    "Read official schema filenames or one JSON schema from configured local OECM checkout.",
+    "Read official schema filenames or one JSON schema from configured local oecm-tools checkout.",
     {"version": NONEMPTY_STRING, "path": NONEMPTY_STRING},
     ["version"],
 )

@@ -12,7 +12,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-COLLECTIONS = """relationships domains groups people systems components actors interfaces interactions environments resources deployments logSources repositories dataStores tables dataSnapshots types operations messages channels securitySchemes sources glossaries topics terms documents flows views styles""".split()
+COLLECTIONS = """relationships domains groups people systems components actors interfaces interactions environments resources deployments logSources repositories dataStores tables dataSnapshots types operations messages channels securitySchemes sources glossaries topics terms documents flows views styles aiResources""".split()
 KINDS = (
     "project",
     "observation",
