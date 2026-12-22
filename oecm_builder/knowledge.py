@@ -1,4 +1,4 @@
-"""Project durable investigation records onto native OECM 1.0 knowledge.
+"""Project durable investigation records onto native OECM 1.x knowledge.
 
 Projection is rebuilt from the stored draft each time; it never duplicates
 generated citations or leaves a withdrawn claim's generated assertion behind.
@@ -33,6 +33,8 @@ SOURCE_FIELDS = {
     "author",
     "derivedFrom",
 }
+# The versions whose knowledge module this projection writes: 1.1 did not change that of 1.0.
+PROJECTED_VERSIONS = ("1.0", "1.1")
 MISSING = object()
 
 
@@ -71,13 +73,13 @@ def project(store, raw_model, revision):
     def issue(target, reason):
         issues.append({"target": target, "reason": reason})
 
-    if model.get("oecm") != "1.0":
+    if model.get("oecm") not in PROJECTED_VERSIONS:
         return model, {
             **stats,
             "issues": [
                 {
                     "target": "model",
-                    "reason": "Native projection requires OECM 1.0; migrate first",
+                    "reason": "Native projection requires OECM 1.0 or 1.1; migrate first",
                 }
             ],
         }

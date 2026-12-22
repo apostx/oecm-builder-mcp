@@ -4,27 +4,29 @@ A local, model-independent MCP server for building, extending and maintaining [O
 
 ## Setup
 
-Requires Python 3.11+ and, for official validation/migration, a trusted checkout of OECM 1.0 or a compatible later version with its npm dependencies installed (Node.js 22.18+ for OECM 1.0). Use absolute paths and a private local directory outside the repositories being documented. Do not put the database or its WAL files in Git, a cloud-sync folder, or on a network filesystem.
+Requires Python 3.11+ and, for official validation/migration, a trusted checkout of [oecm-tools](https://github.com/apostx/oecm-tools), the reference tooling of OECM, with its npm dependencies installed (Node.js 22.18+). Use absolute paths and a private local directory outside the repositories being documented. Do not put the database or its WAL files in Git, a cloud-sync folder, or on a network filesystem.
 
 ```sh
 python -m venv .venv
 . .venv/bin/activate
 pip install -e .
+git clone https://github.com/apostx/oecm-tools /absolute/path/oecm-tools
+npm ci --prefix /absolute/path/oecm-tools
 export OECM_BUILDER_DB=/absolute/private/workspace/model.sqlite
-export OECM_CHECKOUT=/absolute/path/open-enterprise-context-model
+export OECM_CHECKOUT=/absolute/path/oecm-tools
 export OECM_BUILDER_EXPORT=/absolute/private/workspace/model.oecm.json
 export OECM_BUILDER_REPORT=/absolute/private/workspace/model.working.json
 python -m oecm_builder
 ```
 
-Set the OECM checkout to the `main` branch or a reviewed/pinned stable release, not its historical draft default branch. The bundled guard skill needs no separate runtime or model. Runtime is local; package installation and acquiring the OECM checkout may require Internet access.
+`OECM_CHECKOUT` names a reviewed or pinned revision of `oecm-tools`. It used to name a checkout of the OECM specification, whose repository no longer holds the tooling; checkouts from before that still work. The bundled guard skill needs no separate runtime or model. Runtime is local; package installation and acquiring the OECM checkout may require Internet access.
 
 Example Claude Code setup (use the absolute venv executable):
 
 ```sh
 claude mcp add --scope user oecm-builder \
   -e OECM_BUILDER_DB=/absolute/private/workspace/model.sqlite \
-  -e OECM_CHECKOUT=/absolute/path/open-enterprise-context-model \
+  -e OECM_CHECKOUT=/absolute/path/oecm-tools \
   -e OECM_BUILDER_EXPORT=/absolute/private/workspace/model.oecm.json \
   -e OECM_BUILDER_REPORT=/absolute/private/workspace/model.working.json \
   -- /absolute/path/oecm-builder-mcp/.venv/bin/oecm-builder-mcp
@@ -57,7 +59,7 @@ Evidence data accepts native source fields under `source`, a citation `basis` (o
 
 A claim can be `{"target":"oecm:orders/api#/description","value":"Creates orders","evidenceIds":["source-1"]}`. An authority decision promotes its selected fact when the entity/member can be safely edited. While no current decision is carried by the export, a competing claim is a native `normal` alternative, an open contradiction. Once a current decision is promoted, its rejected candidates become `deprecated` alternatives whose note gives the decision and its rationale, so OECM reliability no longer counts them as contradictions; a withdrawn conflicting claim is deprecated as well. The projection preserves imported native knowledge, reports stale decisions and unresolved targets, and does not invent entities or parents. Identical source locations are deduplicated; explicit derivation links are used by the official OECM reliability calculation. Scoped uncertainty, questions, coverage areas and withdrawn audit records remain in the working context.
 
-`validate_model` returns the reference CLI's diagnostics as a structured `diagnostics` list (code, severity, message and JSON Pointer), beside its raw output. Read `knowledge_preview` for projection issues and `reliability_report` for the official calculation. A selected absence is represented by omission when safely possible; its evidence remains in the report because OECM citations cannot cite an absent member. Existing native citations may prevent replacing a fact until manually reconciled. The current projection supports OECM 1.0; migrate older models first. No fact is guaranteed correct merely because the model validates.
+`validate_model` returns the reference CLI's diagnostics as a structured `diagnostics` list (code, severity, message and JSON Pointer), beside its raw output. Read `knowledge_preview` for projection issues and `reliability_report` for the official calculation. A selected absence is represented by omission when safely possible; its evidence remains in the report because OECM citations cannot cite an absent member. Existing native citations may prevent replacing a fact until manually reconciled. The current projection supports OECM 1.0 and 1.1; migrate older models first. No fact is guaranteed correct merely because the model validates.
 
 ### Large files without using the agent context
 
@@ -70,7 +72,7 @@ python -m oecm_builder --import old.oecm.json --expected-revision 0 --draft
 python -m oecm_builder --export model.oecm.json --report working-report.json
 ```
 
-The `export_model` tool accepts `write_file: true` to write the configured `OECM_BUILDER_EXPORT` file without returning the full model. If `OECM_BUILDER_REPORT` is set, file export also writes the complete working-context report by default; use `write_report: true` to request just the report alongside an inline export. The report includes all current working records, their history, decisions, withdrawals and target bindings, but is not a complete SQLite backup. Inline reads are byte-limited; use small pointers or local files. The MCP client cannot supply an arbitrary file path. For a draft export pass `draft: true` (CLI: `--draft`); it is explicitly not validated. Strict export is refused if the official validator cannot run or returns a failure. Resolve YAML/includes using the OECM CLI first; this builder deliberately imports resolved JSON rather than following potentially unsafe include references. Original file layout, formatting and comments are not preserved, only model data. DomainMap's currently published main branch may require its own compatible format/converter.
+The `export_model` tool accepts `write_file: true` to write the configured `OECM_BUILDER_EXPORT` file without returning the full model. If `OECM_BUILDER_REPORT` is set, file export also writes the complete working-context report by default; use `write_report: true` to request just the report alongside an inline export. The report includes all current working records, their history, decisions, withdrawals and target bindings, but is not a complete SQLite backup. Inline reads are byte-limited; use small pointers or local files. The MCP client cannot supply an arbitrary file path. For a draft export pass `draft: true` (CLI: `--draft`); it is explicitly not validated. Strict export is refused if the official validator cannot run or returns a failure. Resolve YAML/includes using the OECM CLI first; this builder deliberately imports resolved JSON rather than following potentially unsafe include references. Original file layout, formatting and comments are not preserved, only model data. DomainMap reads OECM 1.0 models from the version that replaced its own dataset format; earlier versions need a converter.
 
 ## Tools
 
@@ -124,7 +126,7 @@ The optional integration tests use the official OECM CLI and MCP SDKs:
 
 ```sh
 pip install -e .
-OECM_CHECKOUT=/absolute/path/open-enterprise-context-model python -m unittest discover -s tests -v
+OECM_CHECKOUT=/absolute/path/oecm-tools python -m unittest discover -s tests -v
 cd tests/mcp-client
 npm ci
 npm test

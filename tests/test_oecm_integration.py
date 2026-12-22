@@ -1,6 +1,6 @@
-"""Round-trip against the official OECM 1.0 examples and reference CLI.
+"""Round-trip against the official OECM examples and reference CLI.
 
-Set OECM_CHECKOUT to a trusted checkout with its npm dependencies installed.
+Set OECM_CHECKOUT to a trusted checkout of oecm-tools with its npm dependencies installed.
 """
 
 import json
@@ -21,6 +21,12 @@ class ReferenceIntegration(unittest.TestCase):
     def setUp(self):
         self.checkout = Path(os.environ["OECM_CHECKOUT"]).resolve()
         self.cli = self.checkout / "packages/cli/src/main.ts"
+        self.specification = self.checkout / "packages/specification"
+        # The version of the specification that the tooling implements: the latest it has.
+        self.version = max(
+            (p.name for p in (self.specification / "schemas").iterdir() if p.is_dir()),
+            key=lambda name: [int(part) for part in name.split(".")],
+        )
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.server = Server(
@@ -59,7 +65,7 @@ class ReferenceIntegration(unittest.TestCase):
         from jsonschema import Draft202012Validator
         from referencing import Registry, Resource
 
-        directory = self.checkout / "schemas/1.0"
+        directory = self.specification / "schemas/1.0"
         schemas = [json.loads(p.read_text()) for p in directory.rglob("*.json")]
         registry = Registry().with_resources(
             (s["$id"], Resource.from_contents(s)) for s in schemas if "$id" in s
@@ -80,8 +86,16 @@ class ReferenceIntegration(unittest.TestCase):
             )
         )
 
+    def test_schemas_of_the_checkout(self):
+        files = self.server.call("list_schema", {"version": self.version})["files"]
+        self.assertIn("model.schema.json", files)
+        schema = self.server.call(
+            "list_schema", {"version": self.version, "path": "model.schema.json"}
+        )
+        self.assertEqual(schema["title"], f"OECM model {self.version}")
+
     def test_reference_fixtures(self):
-        schema_dir = self.checkout / "schemas/1.0"
+        schema_dir = self.specification / "schemas" / self.version
         schema = json.loads((schema_dir / "model.schema.json").read_text())
         collections = set()
         for key, prop in schema["$defs"]["model"]["properties"].items():
@@ -108,8 +122,8 @@ class ReferenceIntegration(unittest.TestCase):
         fixtures += [
             self.checkout / file
             for file in (
-                "examples/platform/oecm.yaml",
-                "examples/online-boutique/oecm.yaml",
+                "packages/specification/examples/platform/oecm.yaml",
+                "packages/specification/examples/online-boutique/oecm.yaml",
                 "packages/core/test/fixtures/platform.single.yaml",
             )
         ]
@@ -204,10 +218,12 @@ class ReferenceIntegration(unittest.TestCase):
             data={"question": "Which services use this API?"},
             expected_revision=0,
         )
-        self.write("migrate_model", expected_revision=1, reason="0.1 to 1.0")
+        self.write("migrate_model", expected_revision=1, reason="0.1 to the latest")
+        # The projection takes the version that the tooling migrates to.
+        self.assertEqual(self.server.call("knowledge_preview", {})["issues"], [])
         migrated = self.server.call("export_model", {})["model"]
-        self.assertEqual(migrated["oecm"], "1.0")
-        self.assertEqual(migrated["models"][0]["oecm"], "1.0")
+        self.assertEqual(migrated["oecm"], self.version)
+        self.assertEqual(migrated["models"][0]["oecm"], self.version)
         self.assertEqual(
             migrated["interactions"]["api-uses-db"]["dataFlow"], "to-target"
         )

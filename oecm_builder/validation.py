@@ -1,4 +1,4 @@
-"""Adapter to a locally installed, trusted OECM reference CLI."""
+"""Adapter to a locally installed, trusted OECM reference CLI, from a checkout of oecm-tools."""
 
 import json
 import os
@@ -6,6 +6,10 @@ import subprocess
 import tempfile
 from pathlib import Path
 from .store import check_model
+
+# Where a checkout keeps the schemas: that of oecm-tools, and one from before the reference tooling
+# left the repository of the specification.
+SCHEMAS = ("packages/specification/schemas", "schemas")
 
 
 def diagnostics(result):
@@ -37,11 +41,14 @@ class Validator:
         check_model(model)
         if not self.checkout:
             raise ValueError(
-                "Set OECM_CHECKOUT to a trusted local OECM checkout with npm dependencies installed"
+                "Set OECM_CHECKOUT to a trusted local checkout of oecm-tools with npm dependencies installed"
             )
         cli = self.checkout / "packages/cli/src/main.ts"
         if not cli.is_file():
-            raise ValueError("OECM CLI not found in configured checkout")
+            raise ValueError(
+                "OECM CLI not found in the configured checkout; OECM_CHECKOUT must be a checkout of "
+                "https://github.com/apostx/oecm-tools, not of the OECM specification"
+            )
         with tempfile.TemporaryDirectory(prefix="oecm-builder-") as tmp:
             path = Path(tmp) / "model.json"
             path.write_text(json.dumps(model, ensure_ascii=False), encoding="utf-8")
@@ -97,7 +104,13 @@ class Validator:
             or len(version.split(".")) != 2
         ):
             raise ValueError("Invalid version")
-        root = (self.checkout / "schemas" / version).resolve()
+        directory = next(
+            (self.checkout / each for each in SCHEMAS if (self.checkout / each).is_dir()),
+            None,
+        )
+        if directory is None:
+            raise ValueError("OECM schemas not found in configured checkout")
+        root = (directory / version).resolve()
         if not root.is_relative_to(self.checkout):
             raise ValueError("Invalid schema root")
         if path is None:

@@ -37,6 +37,26 @@ class BuilderTests(unittest.TestCase):
         self.s.store.db.close()
         self.tmp.cleanup()
 
+    def test_checkout_layouts(self):
+        # oecm-tools, and a checkout from before the tooling left the specification's repository.
+        for schemas in ("packages/specification/schemas", "schemas"):
+            with self.subTest(schemas=schemas), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp) / schemas / "1.0"
+                directory.mkdir(parents=True)
+                (directory / "model.schema.json").write_text('{"title": "Model"}')
+                validator = Validator(tmp)
+                self.assertEqual(
+                    validator.schema("1.0", None), {"files": ["model.schema.json"]}
+                )
+                self.assertEqual(
+                    validator.schema("1.0", "model.schema.json"), {"title": "Model"}
+                )
+                with self.assertRaisesRegex(ValueError, "Unknown schema file"):
+                    validator.schema("1.0", "../../package.json")
+                # The specification alone has schemas, but no command.
+                with self.assertRaisesRegex(ValueError, "apostx/oecm-tools"):
+                    validator.validate({"oecm": "1.0"})
+
     def write(self, name, request_id, **kwargs):
         return self.s.call(
             name, {"actor": "agent-a", "request_id": request_id, **kwargs}

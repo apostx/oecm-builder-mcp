@@ -20,8 +20,8 @@ jobs:
           node-version: '24'
       - uses: actions/checkout@v4
         with:
-          repository: apostx/open-enterprise-context-model
-          ref: ab26bec86b438a7817a01fd79ccf718b37865f1a
+          repository: apostx/oecm-tools
+          ref: 493ac6c926e3c048414b3dba020d8af53a736bf3
           path: .reference-oecm
           persist-credentials: false
       - run: npm ci --ignore-scripts --no-audit --no-fund

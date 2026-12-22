@@ -1,13 +1,13 @@
 # Integration verification
 
-Tested with the trusted OECM main revision `ab26bec86b438a7817a01fd79ccf718b37865f1a` (schema fix), Node.js 24 and Python 3.12. The previous reference revision was `bdba4214d9fe2705a4ebf6cac380dd19139cbb04`.
+Tested with [oecm-tools](https://github.com/apostx/oecm-tools) at `493ac6c926e3c048414b3dba020d8af53a736bf3`, which implements OECM 1.1 and reads 1.0, with Node.js 22 and Python 3.13. The previous reference revision was `ab26bec86b438a7817a01fd79ccf718b37865f1a` of the OECM repository, which held the reference tooling until it got a repository of its own.
 
 | Gate | Result |
 |---|---|
-| OECM collection inventory vs official schema metadata | 30/30 collections, exact match |
-| Official OECM reference CLI fixtures | 22 models (19 exporter fixtures, two example roots, one core fixture) |
-| Strict import, strict export, incremental rebuild, normalized semantic equality | All 22 passed |
-| OECM 0.1 → 1.0 migration | Passed: nested models, default and explicit data flow, old model revision and shared records preserved |
+| OECM collection inventory vs official schema metadata | 31/31 collections, exact match |
+| Official OECM reference CLI fixtures | 23 models (20 exporter fixtures, two example roots, one core fixture) |
+| Strict import, strict export, incremental rebuild, normalized semantic equality | All 23 passed |
+| OECM 0.1 → 1.1 migration, and projection of the result | Passed: nested models, default and explicit data flow, old model revision and shared records preserved |
 | Invalid references | Strict import/export refused; invalid draft retained |
 | Python MCP SDK 1.29.0 (2025-11-25) | Passed: two processes, concurrent context writes, revision/replay, resource reads, restart |
 | TypeScript MCP client SDK 2.5.0 (2026-07-28) | Passed: pinned and auto negotiation, 24 tools, 2 skills, all 4 files verified with the SDK's SkillsClient |
