@@ -114,7 +114,7 @@ tool(
 )
 tool(
     "migrate_model",
-    "Use configured official OECM CLI migration. Preserve original model and history; work-record target remapping must be reviewed.",
+    "Migrate the draft to the OECM version of the configured oecm-tools with its CLI. Keeps the earlier revisions and all working records. From 1.0 to 1.1 only the version changes, so claim targets stay; from 0.1, review them. Edits and reviews from before cannot cross it: every agent rereads the model afterwards.",
     {"expected_revision": NONNEGATIVE_INTEGER, "reason": NONEMPTY_STRING},
     ["expected_revision", "reason"],
     True,
@@ -713,6 +713,17 @@ class Server:
             elif name == "migrate_model":
                 model = prepared
                 kind = "migration"
+                snap = s.snapshot()
+                check_revision(expected, snap["revision"])
+                if model["oecm"] == snap["model"]["oecm"]:
+                    # A revision of kind migration would keep pending edits from rebasing and
+                    # changes from being traced, for nothing.
+                    return {
+                        "revision": expected,
+                        "oecm": model["oecm"],
+                        "unchanged": True,
+                        "note": "The configured oecm-tools has nothing to migrate in a model of this version",
+                    }
             else:
                 raise ValueError("Unknown write tool")
             return s.change(

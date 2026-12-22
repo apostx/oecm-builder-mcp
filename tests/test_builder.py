@@ -304,6 +304,24 @@ class BuilderTests(unittest.TestCase):
             self.s.call("list_history", {})["history"][-1]["previous_version"], "0.1"
         )
 
+    def test_migration_of_a_current_model_changes_nothing(self):
+        self.write(
+            "patch_model",
+            "name",
+            expected_revision=0,
+            reason="name",
+            operations=[{"op": "add", "path": "/name", "value": "A"}],
+        )
+        result = self.write("migrate_model", "migrate", expected_revision=1, reason="upgrade")
+        self.assertEqual(
+            (result["revision"], result["oecm"], result["unchanged"]), (1, "1.0", True)
+        )
+        # No barrier: an edit from before still rebases, and changes can be traced.
+        self.assertEqual(self.s.call("list_history", {})["history"][-1]["kind"], "patch")
+        self.s.call("list_changes", {"author": "test", "after_revision": 0})
+        with self.assertRaises(Conflict):
+            self.write("migrate_model", "stale", expected_revision=0, reason="upgrade")
+
     def test_invalid_export_and_includes(self):
         s = Server(Store(self.db), Validator(), Skills())
         with self.assertRaises(ValueError):

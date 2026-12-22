@@ -40,6 +40,10 @@ Every agent can launch its own stdio server process using **the same database pa
 
 Stop all agents using the database, make a consistent SQLite backup, then upgrade all their builder installations together. Version 0.3.0 automatically upgrades local SQLite schemas 1 or 2 to schema 3. It retains all previous records and snapshots, adds durable target bindings and claim withdrawals, and uses bounded lossless delta history for small patches. Version 0.4.0 then upgrades schema 3 to schema 4, which keeps the draft state of the decided member with each new decision; decisions recorded earlier keep working and are checked against reconstructed history. Older builder versions cannot open a newer schema; retain the backup for rollback. This is separate from OECM specification migrations.
 
+### OECM 1.0 and 1.1
+
+The builder works with models of both versions. A new workspace starts at 1.0, the released version, and an existing one stays at the version it has. `migrate_model` takes the draft to the version of the configured oecm-tools: from 1.0 to 1.1 it changes only the version, and keeps all working records. [MIGRATION.md](MIGRATION.md) is a plan for a workspace whose systems are analysed already, with what has to be checked first and what to look for afterwards.
+
 ## Workflow
 
 1. Read `model_overview`, `search_model` and the relevant JSON Pointer slice. Search shared records and open questions using `list_records`. Read the builder and explanation-planning skills.
@@ -72,7 +76,7 @@ python -m oecm_builder --import old.oecm.json --expected-revision 0 --draft
 python -m oecm_builder --export model.oecm.json --report working-report.json
 ```
 
-The `export_model` tool accepts `write_file: true` to write the configured `OECM_BUILDER_EXPORT` file without returning the full model. If `OECM_BUILDER_REPORT` is set, file export also writes the complete working-context report by default; use `write_report: true` to request just the report alongside an inline export. The report includes all current working records, their history, decisions, withdrawals and target bindings, but is not a complete SQLite backup. Inline reads are byte-limited; use small pointers or local files. The MCP client cannot supply an arbitrary file path. For a draft export pass `draft: true` (CLI: `--draft`); it is explicitly not validated. Strict export is refused if the official validator cannot run or returns a failure. Resolve YAML/includes using the OECM CLI first; this builder deliberately imports resolved JSON rather than following potentially unsafe include references. Original file layout, formatting and comments are not preserved, only model data. DomainMap reads OECM 1.0 models from the version that replaced its own dataset format; earlier versions need a converter.
+The `export_model` tool accepts `write_file: true` to write the configured `OECM_BUILDER_EXPORT` file without returning the full model. If `OECM_BUILDER_REPORT` is set, file export also writes the complete working-context report by default; use `write_report: true` to request just the report alongside an inline export. The report includes all current working records, their history, decisions, withdrawals and target bindings, but is not a complete SQLite backup. Inline reads are byte-limited; use small pointers or local files. The MCP client cannot supply an arbitrary file path. For a draft export pass `draft: true` (CLI: `--draft`); it is explicitly not validated. Strict export is refused if the official validator cannot run or returns a failure. Resolve YAML/includes using the OECM CLI first; this builder deliberately imports resolved JSON rather than following potentially unsafe include references. Original file layout, formatting and comments are not preserved, only model data. DomainMap reads OECM 1.0 models from the version that replaced its own dataset format; earlier versions need a converter, and models of 1.1 are not read yet.
 
 ## Tools
 

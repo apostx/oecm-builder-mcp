@@ -241,6 +241,131 @@ class ReferenceIntegration(unittest.TestCase):
             (history[-1]["kind"], history[-1]["previous_version"]), ("migration", "0.1")
         )
 
+    def test_an_analysed_workspace_moves_from_1_0(self):
+        """MIGRATION.md: the working records outlive the migration, and the export says the same."""
+        model = self.cli_json(
+            "bundle", self.specification / "examples/platform/oecm.yaml"
+        )
+        self.assertEqual(model["oecm"], "1.0")
+        self.write("import_model", expected_revision=0, model=model, reason="analysed")
+
+        def record(id, kind, status, data):
+            self.write(
+                "put_record",
+                id=id,
+                kind=kind,
+                scope="orders",
+                status=status,
+                data=data,
+                expected_revision=0,
+            )
+
+        entity = self.server.call("search_model", {"query": "Orders API"})["entities"][0]
+        target = entity["targetPrefix"] + "/summary"
+        for name in ("contract", "code"):
+            record(
+                name,
+                "evidence",
+                "recorded",
+                {
+                    "source": {
+                        "kind": "repository",
+                        "url": "https://example.com/orders",
+                        "path": name + ".yaml",
+                        "revision": "abc",
+                    },
+                    "basis": "declared",
+                },
+            )
+        record(
+            "claim-a",
+            "claim",
+            "recorded",
+            {"target": target, "value": "Takes orders.", "evidenceIds": ["contract"]},
+        )
+        record(
+            "claim-b",
+            "claim",
+            "recorded",
+            {"target": target, "value": "Takes and tracks orders.", "evidenceIds": ["code"]},
+        )
+        record(
+            "claim-open",
+            "claim",
+            "recorded",
+            {"target": "pending:invoice-service", "value": "Sends invoices", "evidenceIds": ["code"]},
+        )
+        record("question", "question", "open", {"question": "Who bills the orders?"})
+        record(
+            "coverage",
+            "coverage",
+            "partial",
+            {"entity": entity["id"], "note": "Billing is open."},
+        )
+        self.write(
+            "resolve_claims",
+            id="decision",
+            target=target,
+            selected="claim-b",
+            claim_ids=["claim-a", "claim-b"],
+            rationale="The code shows the tracking.",
+            expected_revision=1,
+        )
+
+        def state():
+            exported = self.server.call("export_model", {})
+            preview = self.server.call("knowledge_preview", {})
+            return {
+                "model": exported["model"],
+                "issues": preview["issues"],
+                "claims": self.server.call("get_claims", {"target": target}),
+                "records": self.server.call("list_records", {})["records"],
+                "diagnostics": self.server.call("validate_model", {})["diagnostics"],
+                "reliability": self.server.call("reliability_report", {}),
+            }
+
+        def versions(value, version):
+            if isinstance(value, dict):
+                return {
+                    k: version if k == "oecm" else versions(v, version)
+                    for k, v in value.items()
+                }
+            return [versions(v, version) for v in value] if isinstance(value, list) else value
+
+        before = state()
+        revision = self.server.call("model_overview", {})["revision"]
+        self.assertIn("Takes and tracks orders.", json.dumps(before["model"]))
+        moved = self.write("migrate_model", expected_revision=revision, reason="1.0 to the latest")
+        self.assertEqual(moved, {"revision": revision + 1, "oecm": self.version})
+        after = state()
+        self.assertNotEqual(after["model"], before["model"])
+        for key in before:
+            with self.subTest(key):
+                a, b = (versions(each[key], "") for each in (before, after))
+                for each in (a, b):
+                    if isinstance(each, dict):
+                        each.pop("revision", None)
+                self.assertEqual(a, b)
+
+        # The export goes back to 1.0 by its version alone, until it uses what 1.1 adds.
+        validator = self.server.validator
+        self.assertTrue(validator.validate(versions(after["model"], "1.0"))["valid"])
+        self.write(
+            "patch_model",
+            expected_revision=revision + 1,
+            reason="what 1.1 adds",
+            operations=[
+                {
+                    "op": "add",
+                    "path": "/aiResources",
+                    "value": {"review": {"name": "Code review", "kind": "skill"}},
+                }
+            ],
+        )
+        exported = self.server.call("export_model", {})["model"]
+        self.assertEqual(exported["aiResources"]["review"]["kind"], "skill")
+        self.assertFalse(validator.validate(versions(exported, "1.0"))["valid"])
+
     def test_invalid_export_and_import(self):
         invalid = {
             "oecm": "1.0",

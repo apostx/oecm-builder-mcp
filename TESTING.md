@@ -1,6 +1,6 @@
 # Integration verification
 
-Tested with [oecm-tools](https://github.com/apostx/oecm-tools) at `493ac6c926e3c048414b3dba020d8af53a736bf3`, which implements OECM 1.1 and reads 1.0, with Node.js 22 and Python 3.13. The previous reference revision was `ab26bec86b438a7817a01fd79ccf718b37865f1a` of the OECM repository, which held the reference tooling until it got a repository of its own.
+Tested with [oecm-tools](https://github.com/apostx/oecm-tools) at `931692bcd413bc7a37e574f293990f67b7549957`, which implements OECM 1.1 and reads 1.0, with Node.js 22 and Python 3.13. The previous reference revision was `ab26bec86b438a7817a01fd79ccf718b37865f1a` of the OECM repository, which held the reference tooling until it got a repository of its own.
 
 | Gate | Result |
 |---|---|
@@ -8,6 +8,7 @@ Tested with [oecm-tools](https://github.com/apostx/oecm-tools) at `493ac6c926e3c
 | Official OECM reference CLI fixtures | 23 models (20 exporter fixtures, two example roots, one core fixture) |
 | Strict import, strict export, incremental rebuild, normalized semantic equality | All 23 passed |
 | OECM 0.1 → 1.1 migration, and projection of the result | Passed: nested models, default and explicit data flow, old model revision and shared records preserved |
+| OECM 1.0 → 1.1 migration of an analysed workspace | Passed: evidence, claims, decision, coverage, question and pending claim preserved; export, projection issues, diagnostics and reliability differ only in the version; a member of 1.1 can be added afterwards |
 | Invalid references | Strict import/export refused; invalid draft retained |
 | Python MCP SDK 1.29.0 (2025-11-25) | Passed: two processes, concurrent context writes, revision/replay, resource reads, restart |
 | TypeScript MCP client SDK 2.5.0 (2026-07-28) | Passed: pinned and auto negotiation, 24 tools, 2 skills, all 4 files verified with the SDK's SkillsClient |

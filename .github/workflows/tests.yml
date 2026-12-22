@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: apostx/oecm-tools
-          ref: 493ac6c926e3c048414b3dba020d8af53a736bf3
+          ref: 931692bcd413bc7a37e574f293990f67b7549957
           path: .reference-oecm
           persist-credentials: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
