@@ -1,6 +1,6 @@
 # Integration verification
 
-Tested with [oecm-tools](https://github.com/apostx/oecm-tools) at `931692bcd413bc7a37e574f293990f67b7549957`, which implements OECM 1.1 and reads 1.0, with Node.js 22 and Python 3.13. The previous reference revision was `ab26bec86b438a7817a01fd79ccf718b37865f1a` of the OECM repository, which held the reference tooling until it got a repository of its own.
+Tested with [oecm-tools](https://github.com/apostx/oecm-tools) 1.1.0, at `0825fbe7d4622eb8c966fb90464600bb3c731504`, which implements OECM 1.1 and reads 1.0, with Node.js 22 and Python 3.13. The previous reference revision was `ab26bec86b438a7817a01fd79ccf718b37865f1a` of the OECM repository, which held the reference tooling until it got a repository of its own.
 
 | Gate | Result |
 |---|---|

@@ -5,7 +5,7 @@ A plan for a workspace whose systems are analysed already. What 1.1 adds, and wh
 ## In short
 
 - **The analysis stays.** `migrate_model` changes the version of the draft and nothing else. Evidence, claims, decisions, coverage, questions and history remain, claim targets keep pointing to the same members, and the export differs only in the version. `tests/test_oecm_integration.py` checks this with the official tooling.
-- **Nobody has to migrate.** This builder and oecm-tools read and write models of 1.0 and 1.1. A new workspace starts at 1.0, the released version; `migrate_model` takes it to 1.1 at any time, also while it is empty.
+- **Nobody has to migrate.** This builder and oecm-tools read and write models of 1.0 and 1.1. A new workspace starts at 1.0, which every reader of OECM takes; `migrate_model` takes it to 1.1 at any time, also while it is empty.
 - **After the migration, agents look only for what 1.0 had no place for**, not at everything again.
 
 ## Before you decide
@@ -13,8 +13,7 @@ A plan for a workspace whose systems are analysed already. What 1.1 adds, and wh
 | Check | Why |
 |---|---|
 | Every tool that reads the exported model reads 1.1 | A tool for 1.0 refuses a model that states 1.1. DomainMap and its LikeC4 page read both, from the version that replaced DomainMap's own dataset format: update a copy that you host. They show the model as before, and **not yet what 1.1 adds**, such as `aiResources`. Files that oecm-tools exports, such as OpenAPI, Structurizr or Backstage, stay the same. |
-| Version 1.1 is released | Until then its schemas can still change. Try the plan on a copy of the database, and keep `OECM_CHECKOUT` at a pinned commit. |
-| `OECM_CHECKOUT` can migrate from 1.0 | An older checkout answers `migrate_model` with `"unchanged": true` and leaves the model at 1.0. |
+| `OECM_CHECKOUT` is oecm-tools 1.1.0 or newer | An older checkout answers `migrate_model` with `"unchanged": true` and leaves the model at 1.0. |
 | The model needs something of 1.1 | If not, stay at 1.0: there is nothing to gain. |
 
 ## Steps

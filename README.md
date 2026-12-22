@@ -42,7 +42,7 @@ Stop all agents using the database, make a consistent SQLite backup, then upgrad
 
 ### OECM 1.0 and 1.1
 
-The builder works with models of both versions. A new workspace starts at 1.0, the released version, and an existing one stays at the version it has. `migrate_model` takes the draft to the version of the configured oecm-tools: from 1.0 to 1.1 it changes only the version, and keeps all working records. [MIGRATION.md](MIGRATION.md) is a plan for a workspace whose systems are analysed already, with what has to be checked first and what to look for afterwards.
+The builder works with models of both versions. A new workspace starts at 1.0, which every reader of OECM takes, and an existing one stays at the version it has. `migrate_model` takes the draft to the version of the configured oecm-tools: from 1.0 to 1.1 it changes only the version, and keeps all working records. [MIGRATION.md](MIGRATION.md) is a plan for a workspace whose systems are analysed already, with what has to be checked first and what to look for afterwards.
 
 ## Workflow
 
