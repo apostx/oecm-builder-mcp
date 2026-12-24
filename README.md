@@ -1,6 +1,6 @@
 # OECM Builder MCP
 
-A local, model-independent MCP server for building, extending and maintaining [OECM](https://github.com/oecm-org/open-enterprise-context-model) datasets across many repositories, agents and sessions. It builds data; it does not coordinate discovery agents or render DomainMap.
+A local, model-independent MCP server for building, extending and maintaining [OECM](https://github.com/oecm-org/open-enterprise-context-model) datasets across many repositories, agents and sessions. It builds data; it does not coordinate discovery agents or draw the model. For that there is [DomainMap](https://github.com/oecm-org/domain-map), and [OECM Prism](https://github.com/oecm-org/oecm-prism), which runs it with the viewers of the other export formats.
 
 ## Setup
 
