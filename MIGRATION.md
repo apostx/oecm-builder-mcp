@@ -1,6 +1,6 @@
 # Moving a workspace from OECM 1.0 to 1.1
 
-A plan for a workspace whose systems are analysed already. What 1.1 adds, and when a model should move at all, is in the [plan of the specification](https://github.com/apostx/open-enterprise-context-model/blob/main/docs/migrating-to-1.1.md); this page adds what the workspace needs.
+A plan for a workspace whose systems are analysed already. What 1.1 adds, and when a model should move at all, is in the [plan of the specification](https://github.com/oecm-org/open-enterprise-context-model/blob/main/docs/migrating-to-1.1.md); this page adds what the workspace needs.
 
 ## In short
 
@@ -55,7 +55,7 @@ Only lines with the version, `"oecm"`, may differ: one for the model and one for
 
 ### 5. Look for what 1.1 adds
 
-Let one agent write the list of work first: a `coverage` record for each scope and each area that concerns it, with the status `unexamined`. The areas and where to look are in the [table of the specification](https://github.com/apostx/open-enterprise-context-model/blob/main/docs/migrating-to-1.1.md#what-to-look-for); skip those that do not concern your systems, and say so with `not_applicable`.
+Let one agent write the list of work first: a `coverage` record for each scope and each area that concerns it, with the status `unexamined`. The areas and where to look are in the [table of the specification](https://github.com/oecm-org/open-enterprise-context-model/blob/main/docs/migrating-to-1.1.md#what-to-look-for); skip those that do not concern your systems, and say so with `not_applicable`.
 
 ```json
 {

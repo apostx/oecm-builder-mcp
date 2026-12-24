@@ -54,7 +54,7 @@ class BuilderTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unknown schema file"):
                     validator.schema("1.0", "../../package.json")
                 # The specification alone has schemas, but no command.
-                with self.assertRaisesRegex(ValueError, "apostx/oecm-tools"):
+                with self.assertRaisesRegex(ValueError, "oecm-org/oecm-tools"):
                     validator.validate({"oecm": "1.0"})
 
     def write(self, name, request_id, **kwargs):

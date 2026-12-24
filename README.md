@@ -1,16 +1,16 @@
 # OECM Builder MCP
 
-A local, model-independent MCP server for building, extending and maintaining [OECM](https://github.com/apostx/open-enterprise-context-model) datasets across many repositories, agents and sessions. It builds data; it does not coordinate discovery agents or render DomainMap.
+A local, model-independent MCP server for building, extending and maintaining [OECM](https://github.com/oecm-org/open-enterprise-context-model) datasets across many repositories, agents and sessions. It builds data; it does not coordinate discovery agents or render DomainMap.
 
 ## Setup
 
-Requires Python 3.11+ and, for official validation/migration, a trusted checkout of [oecm-tools](https://github.com/apostx/oecm-tools), the reference tooling of OECM, with its npm dependencies installed (Node.js 22.18+). Use absolute paths and a private local directory outside the repositories being documented. Do not put the database or its WAL files in Git, a cloud-sync folder, or on a network filesystem.
+Requires Python 3.11+ and, for official validation/migration, a trusted checkout of [oecm-tools](https://github.com/oecm-org/oecm-tools), the reference tooling of OECM, with its npm dependencies installed (Node.js 22.18+). Use absolute paths and a private local directory outside the repositories being documented. Do not put the database or its WAL files in Git, a cloud-sync folder, or on a network filesystem.
 
 ```sh
 python -m venv .venv
 . .venv/bin/activate
 pip install -e .
-git clone https://github.com/apostx/oecm-tools /absolute/path/oecm-tools
+git clone https://github.com/oecm-org/oecm-tools /absolute/path/oecm-tools
 npm ci --prefix /absolute/path/oecm-tools
 export OECM_BUILDER_DB=/absolute/private/workspace/model.sqlite
 export OECM_CHECKOUT=/absolute/path/oecm-tools
