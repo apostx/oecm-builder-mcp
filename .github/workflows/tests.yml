@@ -20,7 +20,7 @@ jobs:
           node-version: '24'
       - uses: actions/checkout@v4
         with:
-          repository: apostx/oecm-tools
+          repository: oecm-org/oecm-tools
           ref: 0825fbe7d4622eb8c966fb90464600bb3c731504
           path: .reference-oecm
           persist-credentials: false

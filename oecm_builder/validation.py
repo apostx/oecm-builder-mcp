@@ -47,7 +47,7 @@ class Validator:
         if not cli.is_file():
             raise ValueError(
                 "OECM CLI not found in the configured checkout; OECM_CHECKOUT must be a checkout of "
-                "https://github.com/apostx/oecm-tools, not of the OECM specification"
+                "https://github.com/oecm-org/oecm-tools, not of the OECM specification"
             )
         with tempfile.TemporaryDirectory(prefix="oecm-builder-") as tmp:
             path = Path(tmp) / "model.json"

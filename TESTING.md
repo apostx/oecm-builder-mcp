@@ -1,6 +1,6 @@
 # Integration verification
 
-Tested with [oecm-tools](https://github.com/apostx/oecm-tools) 1.1.0, at `0825fbe7d4622eb8c966fb90464600bb3c731504`, which implements OECM 1.1 and reads 1.0, with Node.js 22 and Python 3.13. The previous reference revision was `ab26bec86b438a7817a01fd79ccf718b37865f1a` of the OECM repository, which held the reference tooling until it got a repository of its own.
+Tested with [oecm-tools](https://github.com/oecm-org/oecm-tools) 1.1.0, at `0825fbe7d4622eb8c966fb90464600bb3c731504`, which implements OECM 1.1 and reads 1.0, with Node.js 22 and Python 3.13. The previous reference revision was `ab26bec86b438a7817a01fd79ccf718b37865f1a` of the OECM repository, which held the reference tooling until it got a repository of its own.
 
 | Gate | Result |
 |---|---|
@@ -18,7 +18,7 @@ The fixture suite derives the collection inventory from the official schema meta
 
 ## Upstream schema issue resolved
 
-[OECM issue #1](https://github.com/apostx/open-enterprise-context-model/issues/1) has been fixed on main. The 1.0 model schema now has the correct title and version constraint, and the 1.0 index schema has also been corrected. The builder's direct Draft 2020-12 regression test accepts 1.0 roots and nested 1.0 models and rejects explicit 0.1 models against the 1.0 schema. This check is independent of the reference CLI.
+[OECM issue #1](https://github.com/oecm-org/open-enterprise-context-model/issues/1) has been fixed on main. The 1.0 model schema now has the correct title and version constraint, and the 1.0 index schema has also been corrected. The builder's direct Draft 2020-12 regression test accepts 1.0 roots and nested 1.0 models and rejects explicit 0.1 models against the 1.0 schema. This check is independent of the reference CLI.
 
 ## Local storage benchmarks (0.2.0)
 
