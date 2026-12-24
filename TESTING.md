@@ -54,3 +54,7 @@ CI exercises the official Python SDK 2.3.0 as the default server with the legacy
 ## 0.4.1
 
 Bundles Explanation Planning v0.3.0 from the guard repository's `main` branch and requires it for every text a person reads to understand an element. A test pins the bundled files to the blob IDs in GUARD_PROVENANCE.md. No storage, protocol or tool changes; the SQLite schema stays at 4.
+
+## 0.5.0
+
+Adds `gap_report` and the checklist of the skill. No storage or protocol changes; the SQLite schema stays at 4, and existing workspaces need no migration. `tests/test_gaps.py` starts from a model in which every rule applies and every fact is known, removes one fact at a time, and checks that exactly the entities concerned are named. It also covers facts that do not apply, facts stated in another way, explanations, claims that are not in the model yet, malformed drafts, and that the skill names every fact that is checked. On a synthetic workspace of 5,000 components and 2,000 claims (single run), `gap_report` took 5.5 s, of which the knowledge projection takes most, and a coverage record with its list of open gaps 0.1 s.

@@ -50,8 +50,9 @@ The builder works with models of both versions. A new workspace starts at 1.0, w
 2. Save evidence, candidate claims, questions, coverage and checkpoints with `put_record`. For claims use a qualified OECM entity/member target, e.g. `oecm:/orders-api#/description` or `oecm:orders/api#/description`; the search result gives the canonical prefix. For unknown facts use `pending:shared-key` and later `bind_target` to the canonical target. Existing legacy arbitrary keys are still readable and bindable; new claims require one of the two formats. Never store credentials.
 3. Use `get_claims`, `resolve_claims` and `withdraw_claim` to compare scoped evidence, select an explicitly justified candidate or leave it unresolved. The builder projects native OECM knowledge automatically at export. A new claim, a binding that adds claims, or withdrawing the selected claim makes an earlier decision stale; withdrawing a rejected candidate does not. It never automatically chooses the strongest source.
 4. Edit the raw draft with `patch_model` and the revision originally read. Disjoint edits can rebase safely; overlapping edits, changed positional arrays and imports/migrations require a reread. Use `test` assertions, never blindly replace an old expected revision, retry identical requests with the original request ID, and checkpoint often. Reference IDs should remain stable through renames and reordering; explicitly bind old targets if a canonical ID changes, and review index-based member pointers after array changes.
-5. Use the guard to write clear explanations. Record entity coverage as `covered`, `partial` or `uncovered`, with `data.entity` and note. Working-only statuses `unexamined` and `not_applicable` remain available. Use `knowledge_preview`, `validate_model` and `reliability_report` to inspect native projection and gaps.
-6. Export projected OECM and the complete working-context report. Raw reads show the editable draft; use `read_model` with `view: "projected"` for a current projected slice. The export adds native sources, citations, alternatives, coverage and explicitly selected facts. Unmappable information remains in SQLite and the working report. Keep a database backup to preserve raw drafts and all history; reimporting a materialized export is not a workspace restore.
+5. Use the guard to write clear explanations. Record entity coverage as `covered`, `partial` or `uncovered`, with `data.entity` and note. Working-only statuses `unexamined` and `not_applicable` remain available. Use `knowledge_preview`, `validate_model` and `reliability_report` to inspect the native projection.
+6. Read `gap_report` and fill or explain every open gap ([What a model leaves out](#what-a-model-leaves-out)).
+7. Export projected OECM and the complete working-context report. Raw reads show the editable draft; use `read_model` with `view: "projected"` for a current projected slice. The export adds native sources, citations, alternatives, coverage and explicitly selected facts. Unmappable information remains in SQLite and the working report. Keep a database backup to preserve raw drafts and all history; reimporting a materialized export is not a workspace restore.
 
 ### Knowledge projection
 
@@ -64,6 +65,31 @@ Evidence data accepts native source fields under `source`, a citation `basis` (o
 A claim can be `{"target":"oecm:orders/api#/description","value":"Creates orders","evidenceIds":["source-1"]}`. An authority decision promotes its selected fact when the entity/member can be safely edited. While no current decision is carried by the export, a competing claim is a native `normal` alternative, an open contradiction. Once a current decision is promoted, its rejected candidates become `deprecated` alternatives whose note gives the decision and its rationale, so OECM reliability no longer counts them as contradictions; a withdrawn conflicting claim is deprecated as well. The projection preserves imported native knowledge, reports stale decisions and unresolved targets, and does not invent entities or parents. Identical source locations are deduplicated; explicit derivation links are used by the official OECM reliability calculation. Scoped uncertainty, questions, coverage areas and withdrawn audit records remain in the working context.
 
 `validate_model` returns the reference CLI's diagnostics as a structured `diagnostics` list (code, severity, message and JSON Pointer), beside its raw output. Read `knowledge_preview` for projection issues and `reliability_report` for the official calculation. A selected absence is represented by omission when safely possible; its evidence remains in the report because OECM citations cannot cite an absent member. Existing native citations may prevent replacing a fact until manually reconciled. The current projection supports OECM 1.0 and 1.1; migrate older models first. No fact is guaranteed correct merely because the model validates.
+
+### What a model leaves out
+
+A model is valid with nearly every fact left out: validation finds what is wrong, not what is missing. The builder skill therefore has a [checklist](oecm_builder/SKILL.md#checklist) of the facts to look for and the files that usually state them, and `gap_report` checks the model against it:
+
+```json
+{"open": 2, "explained": 1, "claimedOnly": 1,
+ "facts": [{"collection": "components", "fact": "technologies", "asks": "Which languages, runtimes, frameworks and products, in which version?", "known": 40, "open": 1, "explained": 1}],
+ "gaps": [{"id": "/webshop", "collection": "components", "name": "Webshop", "open": ["technologies", "deployment"], "claimed": {"technologies": ["webshop-composer"]}}]}
+```
+
+- **Open** gaps are missing facts that nobody has explained. A fact that does not apply is not asked for, such as the code of a queue, the owner of an external system or a contract for a page that only people open. What a component has from its parent or system counts, such as the owner.
+- **Explained** gaps have their reason in a coverage record: `{"entity": "/webshop", "missing": {"deployment": "Its infrastructure repository is not accessible."}}`. Without `entity`, the reason is for a collection that is empty: `{"missing": {"flows": "Nobody could describe the processes yet."}}`. A claim with `absent: true` that nothing contradicts explains a gap as well.
+- **Claimed** facts are known, but only in the working records. They reach the model when `resolve_claims` selects the claim or the draft is edited.
+
+`validate_model` and `export_model` say how many gaps are open, and the answer to a coverage record lists those of its entity, so that `covered` is not mistaken for complete. Open gaps never stop an export. Counts of known facts do not say that the facts are right.
+
+To complete a model that was analysed earlier, import it if it is not in a workspace yet, and give the agent only this task:
+
+```text
+Read the builder skill and gap_report. Work through the open gaps, components first: read the
+sources that the checklist names, and fill each fact with its evidence. Do not analyse again what
+the model already holds. When a fact cannot be found or does not apply, record the reason under
+missing in the coverage record of the entity. Finish with the gaps that are still open.
+```
 
 ### Large files without using the agent context
 
@@ -87,7 +113,7 @@ The `export_model` tool accepts `write_file: true` to write the configured `OECM
 | Schema | `list_schema` |
 | Context | `put_record`, `get_record`, `list_records`, `record_history` |
 | Evidence & contradictions | `get_claims`, `resolve_claims`, `bind_target`, `withdraw_claim` |
-| Reports / history | `coverage_report`, `list_history`, `knowledge_preview`, `reliability_report` |
+| Reports / history | `gap_report`, `coverage_report`, `list_history`, `knowledge_preview`, `reliability_report` |
 | Review / undo | `list_changes`, `revert_changes` |
 | Skills fallback | `list_skills`, `get_skill` |
 
